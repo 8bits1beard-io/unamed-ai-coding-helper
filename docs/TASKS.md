@@ -98,7 +98,7 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - Those tests pass.
   - The check passes on the real dependency tree.
   - The allowed list is recorded in `docs/DECISIONS.md`. The tools used for the check are themselves on it.
-- Status: open
+- Status: done. The check is a script that uses only Node and Cargo, so it adds no tool (decision D29).
 
 ### T0.1-09 Secret scanning on push
 
