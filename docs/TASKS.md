@@ -1,0 +1,157 @@
+# Tasks
+
+Author: Joshua Walderbach
+
+The ordered task list for the current stage. Each task follows the cycle in section 4 of `docs/BUILD_PLAN.md`. A task is done only when every check listed under it passes.
+
+Status: approved by Joshua on 2026-12-20, with the GitHub test runs moved up to T0.1-05.
+
+## Stage 0.1 Foundation (supervised, one task at a time)
+
+Stage 0.1 builds the ground the features stand on, so most tasks serve spec principles and F-PLAT-1 rather than a single feature. Working choices for this stage: npm as the package manager, and exact version pins for every dependency.
+
+Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved by the local checks and by Joshua watching. From T0.1-05 on, both test runs must pass before a merge.
+
+### T0.1-01 Tracking files
+
+- Serves: build plan section 3.
+- Work: commit `docs/TASKS.md`, `docs/PROGRESS.md`, `docs/IDEAS.md` and `CHANGELOG.md` through a pull request. This is also the first trip through the cycle.
+- Checks:
+  - All eight files in build plan section 3 exist on `main` after the merge.
+  - `git status` is run first. If `AGENTS.md`, `CLAUDE.md`, `NOTICE` or anything under `docs/` is untracked, it goes in this pull request.
+  - The pull request receives a Codex review. A Codex response with no findings counts as a review arriving. If none arrives in 20 minutes, stop and tell Joshua, because the stage cannot finish without it.
+- Status: done, pull request 1. Codex reviewed with no findings.
+
+### T0.1-02 Record the technology checks
+
+- Serves: build plan section 2.
+- Work: check every row of the section 2 table against its current documentation and add new entries to `docs/DECISIONS.md`. Two are already checked (see `docs/PROGRESS.md`): UI testing on macOS, and the OpenCode client library. Still to check: the current Tauri 2 release, the sidecar mechanism, the SQLite and keychain libraries and their licenses, Vitest, and the GitHub Actions macOS and Windows runners.
+- Checks:
+  - Every row of the section 2 table has a dated entry in `docs/DECISIONS.md` naming the library, its exact version and its license.
+  - `git diff main -- docs/DECISIONS.md` shows added lines only. No existing entry is changed.
+  - Any choice that differs from the build plan is listed in `docs/PROGRESS.md` for Joshua.
+- Status: open
+
+### T0.1-03 Empty Tauri app
+
+- Serves: F-PLAT-1.
+- Work: scaffold a Tauri 2 app with TypeScript, React and Vite. One empty window. Every source file gets the D5 header. Lockfiles are committed.
+- Checks:
+  - `npm run tauri build -- --debug` finishes with exit code 0 on the Mac.
+  - Joshua starts the app with `npm run tauri dev` and sees one window open.
+  - `git status` is clean after a build, which proves build output is ignored.
+  - Windows is proved in T0.1-05.
+- Status: open
+
+### T0.1-04 One command for each check
+
+- Serves: build plan section 4, step 5.
+- Work: add `npm run format`, `npm run lint`, `npm run typecheck`, `npm run test`, and `npm run check`, which runs all of them. Each covers both halves of the app: Prettier and `cargo fmt`, ESLint and `cargo clippy` with warnings as errors, `tsc`, Vitest and `cargo test`. Add one smoke test on each side.
+- Tests written first: a Vitest test that the app's root component renders, and a Rust test for one trivial function.
+- Checks:
+  - Each of the five commands exits 0 on a clean tree.
+  - Shown once and then undone, not committed: a badly formatted file makes `format` fail, an unused variable makes `lint` fail, a type error makes `typecheck` fail, and a false assertion makes `test` fail.
+  - `npm run check` exits with a failure if any one part fails.
+- Status: open
+
+### T0.1-05 GitHub test runs on macOS and Windows
+
+- Serves: F-PLAT-1.
+- Work: a workflow that runs on every pull request, on macOS and on Windows, placed directly after T0.1-04 so every later task is covered by it. It runs `npm run check` and builds the app. The two job names are fixed so branch protection can require them.
+- Checks:
+  - Both jobs pass on this task's own pull request.
+  - The Windows job builds the app, which is the first proof the app builds on Windows.
+  - A draft pull request with a deliberately failing test shows both jobs failing. It is closed without merging.
+  - Actions used in the workflow are pinned to a commit, not a moving tag.
+- Status: open
+
+### T0.1-06 Product name and version in one place
+
+- Serves: spec question Q1, F-PLAT-2, build plan section 6.
+- Work: define the name and the version once. Every other place that needs them (window title, `package.json`, `Cargo.toml`, the Tauri config) reads from that one place or is checked against it.
+- Tests written first: a test that fails if any copy of the name or version differs from the single source, and a test that the window title equals the product name.
+- Checks:
+  - Both tests fail before the code is written and pass after.
+  - Shown once and then undone: changing the name in the single source and nowhere else leaves `npm run check` passing and changes the window title.
+  - The version is `0.1.0`.
+- Status: open
+
+### T0.1-07 Header check
+
+- Serves: spec principle 6, decision D5, build plan section 6.
+- Work: a script that fails if any source file lacks the three D5 header lines. It runs as part of `npm run check`.
+- Tests written first: the checker accepts a file with the header in each comment style in use, and rejects a file with no header, a file with a changed author name, and a file where the header is not at the top.
+- Checks:
+  - The checker's own tests pass.
+  - The checker passes on the whole repository.
+  - Shown once and then undone: removing the header from one real source file makes `npm run check` fail and names the file.
+  - The list of what counts as a source file is written in the script and recorded in `docs/DECISIONS.md`.
+- Status: open
+
+### T0.1-08 Dependency license check
+
+- Serves: AGENTS.md rule on GPL-compatible dependencies.
+- Work: check the licenses of every npm and Rust dependency against a list of licenses compatible with GPL version 3 or later. It runs as part of `npm run check`.
+- Tests written first: the check fails on a sample dependency list that contains an incompatible license, and passes on one that contains only compatible licenses.
+- Checks:
+  - Those tests pass.
+  - The check passes on the real dependency tree.
+  - The allowed list is recorded in `docs/DECISIONS.md`. The tools used for the check are themselves on it.
+- Status: open
+
+### T0.1-09 Secret scanning on push
+
+- Serves: AGENTS.md rule on secrets.
+- Work: add a secret scanner to the workflow so it runs on every push and every pull request, over the full history.
+- Checks:
+  - The scan passes on the repository's full history.
+  - Shown locally only: the scanner fails on a temporary file outside the repository that contains a made-up key in a known format. The file is never committed.
+  - The scan appears as a run on a pushed branch.
+- For Joshua: also turn on GitHub's own secret scanning and push protection in the repository settings. Agents may not change repository settings.
+- Status: open
+
+### T0.1-10 UI test that drives the real app
+
+- Serves: F-PLAT-1, build plan section 2 (UI tests).
+- Work: add WebdriverIO with `@wdio/tauri-service`, using its embedded driver, which is the documented route for macOS. The driver plugin is included in debug builds only and never in a release build. Add `npm run test:ui` and run it in both GitHub jobs.
+- Tests written first: one UI test that starts the built app, confirms the window title equals the product name, and saves a screenshot.
+- Checks:
+  - `npm run test:ui` passes on the Mac and leaves a screenshot.
+  - It passes in both the macOS and the Windows GitHub jobs, and each job uploads its screenshot.
+  - A test or build check confirms the driver plugin is absent from a release build.
+- Fallback: if the macOS run cannot be made to work in three attempts, use the build plan's fallback (browser against a simulated backend on the Mac, the real app on Windows), record it in `docs/DECISIONS.md` and mark it for Joshua.
+- Status: open
+
+### T0.1-11 Installers from the test runs
+
+- Serves: build plan section 7 (each stage ends with installers built by the test runs).
+- Work: the workflow builds an unsigned release installer on each platform and uploads it. Signing waits for stage 0.11.
+- Checks:
+  - A macOS installer and a Windows installer are attached to the run and can be downloaded.
+  - Joshua installs the macOS one and sees the window open.
+  - The installer's version matches the single source from T0.1-06.
+- Status: open
+
+### T0.1-12 Claude Code permission settings
+
+- Serves: build plan section 7 (settings for unattended work), section 5 (stop list).
+- Work: a project settings file that allows the build, test, git and GitHub commands the cycle uses, and blocks direct pushes to `main`, force pushes, edits to `docs/SPEC.md`, `docs/BUILD_PLAN.md`, `LICENSE` and `NOTICE`, changes to repository settings, and commands outside the repository folder.
+- Tests written first: a test that reads the settings file and fails if any required block rule is missing, or if any allow rule matches a stop list action.
+- Checks:
+  - That test passes.
+  - Joshua reads the settings and approves them on the pull request before the merge. This task does not merge without his approval.
+  - Shown once: with the settings active, an attempt to push to `main` is refused.
+- Status: open
+
+### T0.1-13 Trivial pull request through the whole cycle, then tag
+
+- Serves: build plan section 7, "Done when" for stage 0.1.
+- Work: one small real change (a short `README.md` saying what the project is and how to run the checks) taken through all twelve steps of the cycle with nothing skipped. Then write the stage summary in `docs/PROGRESS.md` and tag `v0.1.0`.
+- Checks:
+  - Both GitHub jobs, the secret scan and the UI test pass on the pull request.
+  - A Codex review arrives and every finding is fixed or answered.
+  - The merge happens only after both.
+  - `docs/TASKS.md`, `docs/PROGRESS.md` and `CHANGELOG.md` are updated.
+  - The tag `v0.1.0` exists and its run produced both installers.
+- Then, for Joshua: turn on branch protection for `main` as described in build plan section 9.
+- Status: open
