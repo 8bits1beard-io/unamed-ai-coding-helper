@@ -14,7 +14,7 @@ The running log. Read this first on every pass. It must always be current enough
 
 ## Waiting on Joshua
 
-- T0.1-03: run `npm run tauri dev` and confirm one window opens.
+- T0.1-03: run `npm run tauri dev` and confirm the window shows "AI Coding Helper 0.1.0".
 - During T0.1-09: turn on GitHub secret scanning and push protection in the repository settings.
 - During T0.1-12: approve the Claude Code permission settings.
 - After T0.1-13: turn on branch protection for `main`.
@@ -63,7 +63,7 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 ## Pull requests merged without a full Codex review
 
 - Pull request 1: the last commit (D12) was pushed after Codex's second review began and was not reviewed.
-- Pull request 3: the commits that set the placeholder name (D24) were pushed after Codex's review. They change `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `index.html` and one line of `docs/SPEC.md`.
+- Pull request 3: the commits that set the placeholder name (D24) were pushed after Codex's review. They change `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `index.html` and one line of `docs/SPEC.md`. The commits that make the window show the name and version were also pushed after the review. They change `src/App.tsx`, `src/product.d.ts`, `vite.config.ts` and `tsconfig.json`.
 
 ## Usage per task
 
@@ -86,3 +86,4 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-20: Pull request 2 merged. Codex reviewed it with no findings.
 - 2026-12-20: T0.1-03. Wrote the empty Tauri 2.13.1 app by hand, with the D5 header on every source file, exact version pins, both lockfiles and Rust pinned to 1.100.1. The first build also made an installer, which opened a disk image window and a macOS prompt to control Finder. Joshua stopped it and decided D23: local builds never make an installer. `npm run build:app` passes, `git status` is clean after it, the built app stays running when started, and `npm run tauri dev` got as far as starting the app. The window has not been seen by an agent; Joshua confirms that. The icons are a plain placeholder. The crate is named `app` and the npm package uses the repository name, so the product name does not appear in either.
 - 2026-12-20: Codex reviewed pull request 3 with no findings. Before the merge, Joshua dropped the earlier working title and set the placeholder name "AI Coding Helper" (D24), with one authorized edit to the working-title line of `docs/SPEC.md`. The name is now defined only as `productName` in `src-tauri/tauri.conf.json`, and the window title is read from it at startup. Joshua approved the app identifier. These commits were pushed after Codex's review, so they are on the list of changes Codex did not review. Expect Codex to flag the spec edit if it reviews this pull request again.
+- 2026-12-20: Joshua ran the app. One window opened with the right title, but it was blank, which looks the same as a failed load. The app now shows one line, the product name and version. Both are read from `src-tauri/tauri.conf.json` by `vite.config.ts` when the interface is built, so the interface repeats neither and needs no permission to ask the backend. A temporary diagnostic, not committed, reported from inside the page in both the built app and development mode: before the change the page had loaded and React had rendered its empty element, with no content security policy violations, script errors or failed loads. After the change the page text is "AI Coding Helper 0.1.0", again with no problems. How it worked, for reuse: a start-up script collecting `securitypolicyviolation`, `error` and `unhandledrejection` events, and a temporary command that printed a report of the page to the terminal.
