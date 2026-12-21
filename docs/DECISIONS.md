@@ -51,3 +51,9 @@ New agents start in "ask every time". OpenCode's own default ran a shell command
 ## D10. Tests are the definition of done (recorded 2026-12-20)
 
 Every task names the tests that prove it. Nothing is committed or merged while a check fails. Each task is committed separately so any step can be rolled back.
+
+## D11. Tracking files are updated before the merge, not after (2026-12-20)
+
+Section 4 of the build plan had the task's updates to `docs/TASKS.md`, `docs/PROGRESS.md` and `CHANGELOG.md` as step 12, after the merge. Nothing may be pushed to `main` directly, so an update made after the merge had no way to reach `main` except inside the next task's pull request. The two steps are now swapped: the tracking-file update is the last commit on the task branch, and the merge waits for the test runs to pass on that final commit.
+
+Joshua authorized this one edit to `docs/BUILD_PLAN.md` on 2026-12-20, made in the pull request for task T0.1-01. Nothing else in the build plan changed, and the rule that agents never edit it stands.

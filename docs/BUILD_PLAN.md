@@ -62,8 +62,8 @@ One task is one small, testable change. Every task follows these steps, in this 
 8. Push the branch and open a pull request that links the task and the spec feature.
 9. Wait for the GitHub test runs. If they fail, fix on the same branch.
 10. Read the Codex review. Fix every finding it raises, or reply on the pull request with the reason a finding does not apply.
-11. Merge when the test runs pass and no Codex finding is left open.
-12. Update `docs/TASKS.md`, `docs/PROGRESS.md` and `CHANGELOG.md`, then start the next task.
+11. Update `docs/TASKS.md`, `docs/PROGRESS.md` and `CHANGELOG.md` as the last commit on the task branch, and push it.
+12. Merge when the test runs pass on that final commit and no Codex finding is left open, then start the next task.
 
 ### Rules that keep the cycle safe
 
