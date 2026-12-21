@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "The Usual Agents",
+  "productName": "AI Coding Helper",
   "version": "0.1.0",
   "identifier": "io.github.8bits1beard-io.agents-app",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "The Usual Agents",
+        "title": "",
         "width": 1100,
         "height": 720
       }
