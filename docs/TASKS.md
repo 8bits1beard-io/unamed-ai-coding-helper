@@ -41,7 +41,7 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - Joshua starts the app with `npm run tauri dev` and sees one window open, showing the product name and version as text. A blank window cannot be told apart from a failed load.
   - `git status` is clean after a build, which proves build output is ignored.
   - Windows is proved in T0.1-05.
-- Status: done, except for the one check only Joshua can make: starting the app and seeing the window.
+- Status: done, pull request 3. Joshua saw the window showing "AI Coding Helper 0.1.0".
 
 ### T0.1-04 One command for each check
 
