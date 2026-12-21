@@ -18,7 +18,7 @@ export default defineConfig({
   },
   clearScreen: false,
   test: {
-    include: ["src/**/*.test.{ts,tsx}"],
+    include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.ts"],
   },
   server: {
     port: 1420,

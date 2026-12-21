@@ -7,15 +7,16 @@ The running log. Read this first on every pass. It must always be current enough
 ## Where things stand
 
 - Stage: 0.1 Foundation (supervised, run by hand with Joshua present).
-- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-06 are done. The repository holds an empty Tauri app that opens one window and shows its name and version.
-- Next: T0.1-07, the header check.
+- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-07 are done. The repository holds an empty Tauri app that opens one window and shows its name and version.
+- Next: T0.1-08, the dependency license check. Joshua said on 2026-12-21 to go straight on to it when T0.1-07 merges, then stop before T0.1-09 and tell him what is needed from him for it.
 - Branch protection is on for `main` (see below). A pull request merges only when "Checks on macOS" and "Checks on Windows" both pass on its final commit and its branch is up to date with `main`.
-- Before every commit: `npm run check`. It runs format, lint, typecheck and test for the interface and the Rust backend.
+- Before every commit: `npm run check`. It runs format, lint, typecheck, the header check and test for the interface and the Rust backend.
 - Local builds: always `npm run build:app`. Never build an installer locally (D23).
 - Cycle changes (build plan section 4, decisions D11 and D12): make every commit first, with the tracking-file update as the last one, and only then open the pull request, so Codex's one automatic review covers everything. Ask Codex again only after pushing fixes for its findings.
 
 ## Waiting on Joshua
 
+- From T0.1-07: confirm or change the rule that Markdown documents carry no header, as a whole file type (D28). Every other file without a header is exempt by its exact path.
 - During T0.1-09: turn on GitHub secret scanning and push protection in the repository settings.
 - During T0.1-12: approve the Claude Code permission settings.
 
@@ -85,6 +86,7 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 | T0.1-04 | Small, same session | One question to Joshua about the lint tool. |
 | T0.1-05 | Small, new session day | Mostly waiting: about ten minutes for the first runs on each platform. |
 | T0.1-06 | Small, same session | Tests, one small function, five fault demonstrations. |
+| T0.1-07 | Small, same session | Tests, one script, six fault demonstrations. |
 
 ## Log
 
@@ -110,3 +112,5 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-21: Pull request 6 merged after both jobs passed. Codex reviewed it with no findings. Joshua turned on branch protection for `main`.
 - 2026-12-21: T0.1-06. The name was already defined once (D24). This task added the version to the same rule and the tests that guard both (D27). The Rust test for the window title was written first and failed until its function existed. The three interface tests passed on their first run, because the code already met them; each was then shown to fail on a deliberate fault: a different version in `package.json`, a different version in `Cargo.toml`, and the name written a second time in the interface. A fourth fault, the name repeated as a window title in the config, failed the Rust test. Changing the name in the definition and nowhere else left `npm run check` passing, and the built app and interface held the new name and not the old one. All faults were undone. The version is 0.1.0.
 - Limit of these tests: Tauri's test runtime does not record window titles, so no unit test can read the real window's title. The Rust test checks the function that supplies the title. Joshua has seen the real title, and the UI test in T0.1-10 will check it automatically.
+- 2026-12-21: Pull request 7 merged after both jobs passed. Codex reviewed it with no findings. It was the first merge under branch protection.
+- 2026-12-21: T0.1-07. Joshua approved exempting files that cannot hold a comment by their exact path, with any new kind of file failing until decided, and added a test of the author and license fields in `package.json` and `Cargo.toml`. The tests were written first and failed until the code existed. The header check passes on all 44 files. Six deliberate faults each failed and were undone: the header removed from `src/App.tsx` made `npm run check` fail and name the file; a new `.css` file failed as undecided; and a changed author or a removed license in `package.json`, and a changed license or removed authors in `Cargo.toml`, each failed the metadata test. New command: `npm run headers` (D28).

@@ -14,8 +14,9 @@
     "format:fix": "prettier --write . && cargo fmt --manifest-path src-tauri/Cargo.toml",
     "lint": "eslint . --max-warnings 0 && npm run build && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
     "typecheck": "tsc --noEmit",
+    "headers": "node scripts/check-headers.ts",
     "test": "vitest run && npm run build && cargo test --manifest-path src-tauri/Cargo.toml",
-    "check": "npm run format && npm run lint && npm run typecheck && npm run test",
+    "check": "npm run format && npm run lint && npm run typecheck && npm run headers && npm run test",
     "tauri": "tauri"
   },
   "dependencies": {
