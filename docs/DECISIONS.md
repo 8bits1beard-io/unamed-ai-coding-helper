@@ -155,3 +155,14 @@ Joshua decided this on 2026-12-20.
 - Joshua authorized one edit to `docs/SPEC.md` for this: the working-title line now says the name is undecided and gives the placeholder. Nothing else in the spec changed.
 - The app identifier, `io.github.8bits1beard-io.agents-app`, does not contain the name. Joshua approved it as it is.
 - The old title remains in the history of two commits on the T0.1-03 branch, made before this decision. History is never rewritten, because force pushing is not allowed.
+
+## D25. TypeScript 6.0.3, not 7.1.2, and the lint tools (2026-12-20)
+
+Joshua decided this on 2026-12-20, during task T0.1-04. It replaces the TypeScript version given in D15. The rest of D15 stands.
+
+- D15 named TypeScript 7.1.2 and ESLint 10.17.0. They cannot be used together. ESLint reads TypeScript through the `typescript-eslint` package, and its newest release, 8.76.0, supports TypeScript only below 6.1. TypeScript 7 is a rewritten compiler without the programming interface that package relies on.
+- The choices were to step TypeScript back, or to keep 7.1.2 and replace ESLint with oxlint or Biome. Joshua chose `typescript` 6.0.3, Apache-2.0, the newest release the lint tools support. Every tool built on TypeScript keeps working, and moving to 7 later is a change to one version number.
+- Lint packages: `eslint` 10.17.0, `@eslint/js` 10.0.1, `typescript-eslint` 8.76.0 and `eslint-plugin-react-hooks` 7.1.1, all MIT. The rule sets are ESLint's recommended set, the strict TypeScript set and the React hooks set. Warnings count as failures.
+- The interface smoke test renders the app to text with `react-dom`, which is already a dependency, so no simulated browser is installed for it.
+- The check commands are `npm run format`, `lint`, `typecheck` and `test`, and `npm run check` for all four. Each covers the interface and the Rust backend. `npm run format:fix` rewrites files; `npm run format` only checks.
+- Prettier does not touch Markdown documents, `LICENSE` or `NOTICE`. Agents may not edit the spec or the build plan, so no tool is allowed to rewrite a document.

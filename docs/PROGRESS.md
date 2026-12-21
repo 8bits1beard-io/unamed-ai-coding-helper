@@ -7,8 +7,9 @@ The running log. Read this first on every pass. It must always be current enough
 ## Where things stand
 
 - Stage: 0.1 Foundation (supervised, run by hand with Joshua present).
-- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-03 are done. The repository holds an empty Tauri app that opens one window.
-- Next: T0.1-04, one command for each check.
+- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-04 are done. The repository holds an empty Tauri app that opens one window and shows its name and version.
+- Next: T0.1-05, GitHub test runs on macOS and Windows.
+- Before every commit: `npm run check`. It runs format, lint, typecheck and test for the interface and the Rust backend.
 - Local builds: always `npm run build:app`. Never build an installer locally (D23).
 - Cycle changes (build plan section 4, decisions D11 and D12): make every commit first, with the tracking-file update as the last one, and only then open the pull request, so Codex's one automatic review covers everything. Ask Codex again only after pushing fixes for its findings.
 
@@ -71,7 +72,8 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 | Stage 0.1 planning | One short session | Technology checks and task list. No code. |
 | T0.1-01 | Small, same session | Documents only. |
 | T0.1-02 | Small, same session | Registry lookups and one documentation pass. Documents only. |
-| T0.1-03 | Small to medium, same session | Scaffold written by hand, two builds. |
+| T0.1-03 | Small to medium, same session | Scaffold written by hand, several builds, two changes asked for by Joshua before the merge. |
+| T0.1-04 | Small, same session | One question to Joshua about the lint tool. |
 
 ## Log
 
@@ -88,3 +90,6 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-20: Joshua ran the app. One window opened with the right title, but it was blank, which looks the same as a failed load. The app now shows one line, the product name and version. Both are read from `src-tauri/tauri.conf.json` by `vite.config.ts` when the interface is built, so the interface repeats neither and needs no permission to ask the backend. A temporary diagnostic, not committed, reported from inside the page in both the built app and development mode: before the change the page had loaded and React had rendered its empty element, with no content security policy violations, script errors or failed loads. After the change the page text is "AI Coding Helper 0.1.0", again with no problems. How it worked, for reuse: a start-up script collecting `securitypolicyviolation`, `error` and `unhandledrejection` events, and a temporary command that printed a report of the page to the terminal.
 - 2026-12-20: Joshua ran the app again and saw "AI Coding Helper 0.1.0". T0.1-03 is complete.
 - 2026-12-20: Identifier check for `io.github.8bits1beard-io.agents-app`, which has a part that starts with a digit. Apple's rule for bundle identifiers and Tauri's rule for `identifier` are the same: only letters, digits, hyphens and periods, with no rule about what a part starts with. Tauri's Windows installer page puts no limit on it. A test signature made on the Mac with this identifier was accepted and verified. The rule that each part must start with a letter is Android's, and Android also forbids hyphens; mobile apps are out of scope for 1.0. Not tested, because it needs the Apple developer account from stage 0.11: a real Developer ID signature and notarization. Nothing in Apple's documentation suggests they would differ.
+- 2026-12-20: Pull request 3 merged.
+- 2026-12-20: T0.1-04. Added `npm run format`, `lint`, `typecheck`, `test` and `check`. Found that ESLint's TypeScript tooling does not support TypeScript 7; Joshua chose TypeScript 6.0.3 (D25). Tests were written first. The Rust test failed to compile until the code it needs existed, then passed. The interface test passed on its first run, because the line it checks was added in T0.1-03 at Joshua's request; it was shown to fail when the version was taken out of the app. Eight deliberate faults, four on each side of the app, each made the matching command fail and were undone: bad formatting, a lint error, a type error on the interface side, and a false assertion. `npm run check` failed with one fault present and passes on the clean tree. `npm run build:app` still passes.
+- Note for T0.1-05: the Rust lint and test commands run `npm run build` first, so the built interface exists on a fresh checkout. Running the Rust tests locally without it also passed, so this may not be needed, but it has not been tried on a truly clean machine. The GitHub runs will show it.

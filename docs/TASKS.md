@@ -52,7 +52,7 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - Each of the five commands exits 0 on a clean tree.
   - Shown once and then undone, not committed: a badly formatted file makes `format` fail, an unused variable makes `lint` fail, a type error makes `typecheck` fail, and a false assertion makes `test` fail.
   - `npm run check` exits with a failure if any one part fails.
-- Status: open
+- Status: done. TypeScript is 6.0.3, not 7.1.2 (decision D25).
 
 ### T0.1-05 GitHub test runs on macOS and Windows
 

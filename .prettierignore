@@ -1,0 +1,16 @@
+# Copyright (C) 2026 Joshua Walderbach
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
+
+# Build output and files written by tools.
+dist/
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+package-lock.json
+
+# Documents are written by hand. Two of them may not be edited by agents,
+# so no tool is allowed to rewrite any of them.
+*.md
+LICENSE
+NOTICE
