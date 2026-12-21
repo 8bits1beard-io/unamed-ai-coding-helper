@@ -74,7 +74,7 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - Both tests fail before the code is written and pass after.
   - Shown once and then undone: changing the name in the single source and nowhere else leaves `npm run check` passing and changes the window title.
   - The version is `0.1.0`.
-- Status: open
+- Status: done. The definition is `src-tauri/tauri.conf.json` (decision D27).
 
 ### T0.1-07 Header check
 

@@ -11,3 +11,4 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.1-03: added the empty Tauri app that opens one window, and recorded the 1.0 installer platforms (D22), the rule that local builds never make an installer (D23), and the placeholder product name "AI Coding Helper", defined in one place (D24).
 - T0.1-04: added one command each for format, lint, typecheck and test, and `npm run check` for all of them, with a smoke test on each side of the app. TypeScript is now 6.0.3 (D25).
 - T0.1-05: added the GitHub test runs. Every pull request now runs the full checks and builds the app on macOS and Windows (D26).
+- T0.1-06: the product name and version are defined in one place, with tests that fail if a second copy of the name appears or a copy of the version differs (D27).
