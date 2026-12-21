@@ -215,3 +215,16 @@ Made during task T0.1-08. Two points in it are for Joshua to confirm and are lis
 - To add a license: check it against the Foundation's list, add it to `scripts/licenses.ts`, and record it here in a new entry.
 - This replaces one line of D21, which named `cargo-deny` 0.22.3 for the Rust side and left the npm tool open. No tool is installed instead. The check is a script in this repository that uses only Node and Cargo, which the build already needs. Reasons: one rule and one list for both halves of the app; nothing to install outside the repository folder, which agents may not do; and no added dependency whose own license would need checking. What is given up: `cargo-deny` can also check for security advisories and banned crates. That is not part of this task. If it is wanted later it goes in `docs/IDEAS.md` first.
 - The check trusts the license each package states about itself. It does not read license files.
+
+## D30. Two tiers of allowed licenses (2026-12-21)
+
+Joshua decided this on 2026-12-21. It changes the allowed list in D29. The rest of D29 stands, and Joshua confirmed it: the check is a script in the repository and `cargo-deny` is not used. He also confirmed the rule in D28 that Markdown documents carry no header.
+
+- The allowed list is now two lists, both in `scripts/licenses.ts`.
+  - Allowed in the app, and for tools: every license in D29's first two groups, and `Apache-2.0 WITH LLVM-exception`.
+  - Allowed for build tools only: `BlueOak-1.0.0` and `CC-BY-4.0`.
+- The license check fails if a dependency under a tools-only license would be part of the app. A test covers this for both licenses.
+- What counts as part of the app:
+  - An npm package, unless `package-lock.json` marks it `dev`, which npm does only when nothing the app needs depends on it. Today 4 of 215 count: the app itself, `react`, `react-dom` and `scheduler`.
+  - A Rust crate that the app reaches through ordinary dependencies alone. A crate reached only through a build dependency or a test dependency is a tool. Today 356 of 378 count.
+  - Where there is doubt the stricter reading is used. Crates that write code while the app is compiled count as part of the app.
