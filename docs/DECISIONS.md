@@ -228,3 +228,16 @@ Joshua decided this on 2026-12-21. It changes the allowed list in D29. The rest 
   - An npm package, unless `package-lock.json` marks it `dev`, which npm does only when nothing the app needs depends on it. Today 4 of 215 count: the app itself, `react`, `react-dom` and `scheduler`.
   - A Rust crate that the app reaches through ordinary dependencies alone. A crate reached only through a build dependency or a test dependency is a tool. Today 356 of 378 count.
   - Where there is doubt the stricter reading is used. Crates that write code while the app is compiled count as part of the app.
+
+## D31. Secret scanning (2026-12-21)
+
+Joshua approved the scanner and the job name on 2026-12-21, during task T0.1-09.
+
+- The workflow is `.github/workflows/secret-scan.yml`. Its one job is named "Secret scan". Branch protection requires it by this name, so the name does not change.
+- It runs on every push to any branch and on every pull request, and scans every commit on every branch, not only the newest.
+- The scanner is `gitleaks` 8.30.1, MIT, with its default rules. It is downloaded from its GitHub release and checked against the SHA-256 checksum published with that release before it runs. A download that does not match stops the job. The version and the checksum are two lines at the top of the job and change together.
+- The official gitleaks action is not used. It needs a license key for organization accounts, and a pinned download does the same work with nothing to sign up for.
+- The job runs on `ubuntu-24.04`, which starts fastest. It needs nothing from macOS or Windows.
+- Anything the scanner finds is hidden in the log, so a run cannot itself publish a secret.
+- The scanner is not installed on anyone's machine and is not part of `npm run check`. For a local run, download the same release into a scratch folder outside the repository. A local scan of the folder, rather than of the history, also reads ignored build output and reports two false alarms in Rust build files. The history scan is the one that counts.
+- GitHub's own secret scanning and push protection are also on, turned on by Joshua on 2026-12-21. They are a second, separate guard.

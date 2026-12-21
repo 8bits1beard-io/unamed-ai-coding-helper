@@ -120,7 +120,7 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - Shown locally only: the scanner fails on a temporary file outside the repository that contains a made-up key in a known format. The file is never committed.
   - The scan appears as a run on a pushed branch.
 - For Joshua: also turn on GitHub's own secret scanning and push protection in the repository settings. Agents may not change repository settings.
-- Status: open
+- Status: done. gitleaks 8.30.1 in a job named "Secret scan" (decision D31). Joshua turned on GitHub's secret scanning and push protection on 2026-12-21.
 
 ### T0.1-10 UI test that drives the real app
 
