@@ -63,7 +63,7 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - The Windows job builds the app, which is the first proof the app builds on Windows.
   - A draft pull request with a deliberately failing test shows both jobs failing. It is closed without merging.
   - Actions used in the workflow are pinned to a commit, not a moving tag.
-- Status: open
+- Status: done. The draft pull request with the failing test was number 5, closed without merging.
 
 ### T0.1-06 Product name and version in one place
 

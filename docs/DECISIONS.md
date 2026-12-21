@@ -166,3 +166,13 @@ Joshua decided this on 2026-12-20, during task T0.1-04. It replaces the TypeScri
 - The interface smoke test renders the app to text with `react-dom`, which is already a dependency, so no simulated browser is installed for it.
 - The check commands are `npm run format`, `lint`, `typecheck` and `test`, and `npm run check` for all four. Each covers the interface and the Rust backend. `npm run format:fix` rewrites files; `npm run format` only checks.
 - Prettier does not touch Markdown documents, `LICENSE` or `NOTICE`. Agents may not edit the spec or the build plan, so no tool is allowed to rewrite a document.
+
+## D26. The GitHub test runs (2026-12-21)
+
+- The workflow is `.github/workflows/checks.yml`. It runs on every pull request, on `macos-26` and `windows-2025`. On each it runs `npm run check` and then builds the app without an installer.
+- The two jobs are named "Checks on macOS" and "Checks on Windows". Branch protection will require them by these names, so the names do not change.
+- The list of platforms is in one place, the matrix at the top of that file (D22).
+- Every action is pinned to a commit, with its release written beside it: `actions/checkout` v7.0.1, `actions/setup-node` v7.2.0 and `actions/cache` v6.1.0. All three are GitHub's own. The jobs have read-only access to the repository.
+- Node is 26.15.1, the version on Joshua's Mac. Rust comes from `rust-toolchain.toml`.
+- `.gitattributes` gives text files the same line endings on both systems. Without it the format check would fail on Windows.
+- A change to the workflow is tried first on a draft pull request. Codex does not review drafts, so this uses none of its allowance.
