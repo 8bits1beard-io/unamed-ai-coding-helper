@@ -7,16 +7,18 @@ The running log. Read this first on every pass. It must always be current enough
 ## Where things stand
 
 - Stage: 0.1 Foundation (supervised, run by hand with Joshua present).
-- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-07 are done. The repository holds an empty Tauri app that opens one window and shows its name and version.
-- Next: T0.1-08, the dependency license check. Joshua said on 2026-12-21 to go straight on to it when T0.1-07 merges, then stop before T0.1-09 and tell him what is needed from him for it.
+- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-08 are done. The repository holds an empty Tauri app that opens one window and shows its name and version.
+- Next: T0.1-09, secret scanning on push. Not started. Joshua said on 2026-12-21 to stop before it and tell him what is needed from him.
 - Branch protection is on for `main` (see below). A pull request merges only when "Checks on macOS" and "Checks on Windows" both pass on its final commit and its branch is up to date with `main`.
-- Before every commit: `npm run check`. It runs format, lint, typecheck, the header check and test for the interface and the Rust backend.
+- Before every commit: `npm run check`. It runs format, lint, typecheck, the header check, the license check and test for the interface and the Rust backend.
 - Local builds: always `npm run build:app`. Never build an installer locally (D23).
 - Cycle changes (build plan section 4, decisions D11 and D12): make every commit first, with the tracking-file update as the last one, and only then open the pull request, so Codex's one automatic review covers everything. Ask Codex again only after pushing fixes for its findings.
 
 ## Waiting on Joshua
 
 - From T0.1-07: confirm or change the rule that Markdown documents carry no header, as a whole file type (D28). Every other file without a header is exempt by its exact path.
+- From T0.1-08: confirm three licenses on the allowed list that the Free Software Foundation's list does not settle: `Apache-2.0 WITH LLVM-exception`, `BlueOak-1.0.0` and `CC-BY-4.0` (D29). The last two are used only by build and lint tools.
+- From T0.1-08: confirm that the license check is a script in the repository and that `cargo-deny`, named in D21, is not used (D29).
 - During T0.1-09: turn on GitHub secret scanning and push protection in the repository settings.
 - During T0.1-12: approve the Claude Code permission settings.
 
@@ -87,6 +89,7 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 | T0.1-05 | Small, new session day | Mostly waiting: about ten minutes for the first runs on each platform. |
 | T0.1-06 | Small, same session | Tests, one small function, five fault demonstrations. |
 | T0.1-07 | Small, same session | Tests, one script, six fault demonstrations. |
+| T0.1-08 | Small, same session | Tests, one script, two fault demonstrations, one reading of the Foundation's license list. |
 
 ## Log
 
@@ -114,3 +117,5 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - Limit of these tests: Tauri's test runtime does not record window titles, so no unit test can read the real window's title. The Rust test checks the function that supplies the title. Joshua has seen the real title, and the UI test in T0.1-10 will check it automatically.
 - 2026-12-21: Pull request 7 merged after both jobs passed. Codex reviewed it with no findings. It was the first merge under branch protection.
 - 2026-12-21: T0.1-07. Joshua approved exempting files that cannot hold a comment by their exact path, with any new kind of file failing until decided, and added a test of the author and license fields in `package.json` and `Cargo.toml`. The tests were written first and failed until the code existed. The header check passes on all 44 files. Six deliberate faults each failed and were undone: the header removed from `src/App.tsx` made `npm run check` fail and name the file; a new `.css` file failed as undecided; and a changed author or a removed license in `package.json`, and a changed license or removed authors in `Cargo.toml`, each failed the metadata test. New command: `npm run headers` (D28).
+- 2026-12-21: Pull request 8 merged after both jobs passed. Codex reviewed it with no findings.
+- 2026-12-21: T0.1-08. The tests were written first and failed until the code existed. The license check passes on the real dependencies: 215 npm packages and 378 Rust crates. Two deliberate faults failed and were undone: giving `react` an incompatible license in the lockfile made `npm run check` fail and name it, and taking `MPL-2.0` off the list failed 17 dependencies. New command: `npm run licenses` (D29). The Foundation's license page could be read in full only for its first part; the entries for `CC-BY-4.0`, and the absence of `BlueOak-1.0.0` and the LLVM exception, come from a summary of the rest and are marked for Joshua.

@@ -198,3 +198,20 @@ This carries out D5. Joshua approved the exemption rule and asked for the metada
 - Any other file fails the check as undecided. A new kind of file, a new JSON file or a new image needs a line in `scripts/headers.ts` before it can be committed.
 - `package.json` cannot carry the header, so it names the author and the license in its own `author` and `license` fields. `src-tauri/Cargo.toml` does the same in `authors` and `license`, as well as carrying the header. A test fails if any of the four is missing or differs from "Joshua Walderbach" and `GPL-3.0-or-later`.
 - The scripts are TypeScript run directly by Node 26, which needs no extra package.
+
+## D29. The dependency license check and the allowed list (2026-12-21)
+
+Made during task T0.1-08. Two points in it are for Joshua to confirm and are listed in `docs/PROGRESS.md`.
+
+- `npm run licenses` is part of `npm run check`. It reads every npm package from `package-lock.json` and every Rust crate from `cargo metadata`, which follows `src-tauri/Cargo.lock`. Both cover every platform, not only the one the check runs on. Today that is 215 npm packages and 378 crates.
+- A dependency fails if it states no license, if its license expression cannot be read, or if the expression is not met by the allowed list. With "OR", one allowed choice is enough. With "AND", every part must be allowed. A license with an exception counts only if that exact pair is on the list.
+- The allowed list is in `scripts/licenses.ts` and nowhere else. Anything not on it fails.
+  - On the Free Software Foundation's license list as compatible with the GPL, read on 2026-12-21: `0BSD`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `LGPL-2.1-or-later`, `MIT`, `MIT-0`, `MPL-2.0`, `Unicode-3.0`, `Unlicense`, `Zlib`.
+  - This project's own license: `GPL-3.0-or-later`.
+  - `Apache-2.0 WITH LLVM-exception`. The Foundation's list does not name it. It is Apache-2.0 with an added permission, so it allows whatever Apache-2.0 allows. One crate needs it: `target-lexicon`, used while building.
+  - `BlueOak-1.0.0`. The Foundation's list does not name it. It is a short permissive license. Two npm packages need it, `minimatch` and `@isaacs/nonrecursive-glob-match`. Both belong to the lint tools and are not part of the app.
+  - `CC-BY-4.0`. The Foundation lists it for works other than software and, as far as the page could be read, as compatible with the GPL. One npm package needs it: `caniuse-lite`, a table of browser data used by the build tools and not part of the app.
+- The last three entries are a judgement, not a reading of the Foundation's list. Joshua should confirm them.
+- To add a license: check it against the Foundation's list, add it to `scripts/licenses.ts`, and record it here in a new entry.
+- This replaces one line of D21, which named `cargo-deny` 0.22.3 for the Rust side and left the npm tool open. No tool is installed instead. The check is a script in this repository that uses only Node and Cargo, which the build already needs. Reasons: one rule and one list for both halves of the app; nothing to install outside the repository folder, which agents may not do; and no added dependency whose own license would need checking. What is given up: `cargo-deny` can also check for security advisories and banned crates. That is not part of this task. If it is wanted later it goes in `docs/IDEAS.md` first.
+- The check trusts the license each package states about itself. It does not read license files.
