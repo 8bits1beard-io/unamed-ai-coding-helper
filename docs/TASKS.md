@@ -30,7 +30,7 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - Every row of the section 2 table has a dated entry in `docs/DECISIONS.md` naming the library, its exact version and its license.
   - `git diff main -- docs/DECISIONS.md` shows added lines only. No existing entry is changed.
   - Any choice that differs from the build plan is listed in `docs/PROGRESS.md` for Joshua.
-- Status: open
+- Status: done. Entries D13 to D21 in `docs/DECISIONS.md`.
 
 ### T0.1-03 Empty Tauri app
 
