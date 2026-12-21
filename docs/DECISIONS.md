@@ -128,3 +128,30 @@ Section 2 of the build plan asks for each working choice to be checked against i
 - The workflow names the exact images, `macos-26` and `windows-2025`, so that a change to what "latest" means cannot alter the test runs unannounced.
 - The macOS runner is Apple Silicon only. Whether the macOS installer must also run on Intel Macs is a question for Joshua before T0.1-11.
 - The Rust version is pinned in the repository so that the Mac, the Windows runner and Joshua's machine all build with the same one. The Mac has Rust 1.100.1.
+
+## D22. Installers for 1.0: Apple Silicon on macOS, x64 on Windows (2026-12-20)
+
+Joshua decided this on 2026-12-20. It answers the question left open in D21.
+
+- For 1.0 the macOS installer is built for Apple Silicon (arm64) only, and the Windows installer for x64 only. These are the two kinds of machine the GitHub test runs use, so every installer that ships has been built and tested by them.
+- An installer for Intel Macs and a native installer for Windows on ARM are not part of 1.0. Both are listed in `docs/IDEAS.md`.
+- Nothing is written in a way that would prevent adding them later. The platform is never hardcoded in the app's code. The list of platforms to build lives in one place in the workflow, and the bundled engine is chosen by the name of the platform being built, so supporting another platform means adding to that list and supplying the engine for it.
+
+## D23. Local builds never make an installer (2026-12-20)
+
+Joshua decided this on 2026-12-20, after the first local build in T0.1-03.
+
+- Building the macOS installer on the Mac opened a disk image window and made macOS ask for permission to control Finder. A prompt like that would stall an unattended run, and it changes things outside the repository folder.
+- So every local build check builds the app only, with no installer: `npm run build:app`, which runs `tauri build --debug --no-bundle`.
+- Installers are built only in the GitHub test runs (task T0.1-11).
+- Installer settings stay switched on in the Tauri config, because the GitHub runs need them. Agents never run `tauri build` locally without `--no-bundle`.
+
+## D24. Product name: undecided, with the placeholder "AI Coding Helper" (2026-12-20)
+
+Joshua decided this on 2026-12-20.
+
+- The earlier working title is dropped and is not to appear anywhere in the code, the app or the documents. Until Joshua chooses the final name (spec question Q1), the placeholder is "AI Coding Helper".
+- The name is defined in exactly one place: `productName` in `src-tauri/tauri.conf.json`. The window title is read from it when the app starts. Nothing else spells the name out, so the final rename is one change. Task T0.1-06 adds the tests that keep it that way.
+- Joshua authorized one edit to `docs/SPEC.md` for this: the working-title line now says the name is undecided and gives the placeholder. Nothing else in the spec changed.
+- The app identifier, `io.github.8bits1beard-io.agents-app`, does not contain the name. Joshua approved it as it is.
+- The old title remains in the history of two commits on the T0.1-03 branch, made before this decision. History is never rewritten, because force pushing is not allowed.

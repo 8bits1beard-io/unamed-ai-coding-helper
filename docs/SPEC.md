@@ -2,7 +2,7 @@
 
 Author: Joshua Walderbach
 Status: draft for review, 2026-12-20
-Working title: The Usual Agents (not final; the repository is `unamed-ai-coding-helper`)
+Working title: undecided. The placeholder is "AI Coding Helper" (the repository is `unamed-ai-coding-helper`)
 
 This is the single source of truth for what version 1.0 contains. Agents build from it and may not change it. New ideas go in `docs/IDEAS.md` for Joshua to approve.
 

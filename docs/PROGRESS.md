@@ -7,13 +7,13 @@ The running log. Read this first on every pass. It must always be current enough
 ## Where things stand
 
 - Stage: 0.1 Foundation (supervised, run by hand with Joshua present).
-- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 and T0.1-02 are done. No code exists.
-- Next: T0.1-03, the empty Tauri app.
+- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-03 are done. The repository holds an empty Tauri app that opens one window.
+- Next: T0.1-04, one command for each check.
+- Local builds: always `npm run build:app`. Never build an installer locally (D23).
 - Cycle changes (build plan section 4, decisions D11 and D12): make every commit first, with the tracking-file update as the last one, and only then open the pull request, so Codex's one automatic review covers everything. Ask Codex again only after pushing fixes for its findings.
 
 ## Waiting on Joshua
 
-- Before T0.1-11: say whether the macOS installer must also run on Intel Macs. GitHub's macOS runner is Apple Silicon only (D21).
 - During T0.1-09: turn on GitHub secret scanning and push protection in the repository settings.
 - During T0.1-12: approve the Claude Code permission settings.
 - After T0.1-13: turn on branch protection for `main`.
@@ -62,6 +62,7 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 ## Pull requests merged without a full Codex review
 
 - Pull request 1: the last commit (D12) was pushed after Codex's second review began and was not reviewed.
+- Pull request 3: the commits that set the placeholder name (D24) were pushed after Codex's review. They change `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `index.html` and one line of `docs/SPEC.md`. The commits that make the window show the name and version were also pushed after the review. They change `src/App.tsx`, `src/product.d.ts`, `vite.config.ts` and `tsconfig.json`.
 
 ## Usage per task
 
@@ -70,6 +71,7 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 | Stage 0.1 planning | One short session | Technology checks and task list. No code. |
 | T0.1-01 | Small, same session | Documents only. |
 | T0.1-02 | Small, same session | Registry lookups and one documentation pass. Documents only. |
+| T0.1-03 | Small to medium, same session | Scaffold written by hand, two builds. |
 
 ## Log
 
@@ -79,3 +81,10 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-20: Joshua authorized a second edit to section 4 of the build plan, recorded as D12, and it was added to pull request 1. This commit was pushed after the second Codex review was requested, so Codex may not have seen it. No third review was requested, in line with D12.
 - 2026-12-20: Pull request 1 merged. All eight files in build plan section 3 are on `main`. Codex's second review raised one finding, which was answered and is on the review list above.
 - 2026-12-20: T0.1-02. Checked every row of the build plan's section 2 table and recorded D13 to D21. No blocker and no choice differs from the build plan. Two choices the plan left open were made: `rusqlite` for SQLite, used from the Rust side only (D18), and `keyring` for the keychain (D19). Tauri 3 exists as an alpha and is not used (D14).
+- 2026-12-20: Joshua decided the 1.0 installers are Apple Silicon only on macOS and x64 only on Windows. Recorded as D22, with the two other installers added to `docs/IDEAS.md`. This was committed on the T0.1-03 branch, not pushed to pull request 2, so that Codex's one review of each pull request covers everything in it (D12).
+- 2026-12-20: Pull request 2 merged. Codex reviewed it with no findings.
+- 2026-12-20: T0.1-03. Wrote the empty Tauri 2.13.1 app by hand, with the D5 header on every source file, exact version pins, both lockfiles and Rust pinned to 1.100.1. The first build also made an installer, which opened a disk image window and a macOS prompt to control Finder. Joshua stopped it and decided D23: local builds never make an installer. `npm run build:app` passes, `git status` is clean after it, the built app stays running when started, and `npm run tauri dev` got as far as starting the app. The window has not been seen by an agent; Joshua confirms that. The icons are a plain placeholder. The crate is named `app` and the npm package uses the repository name, so the product name does not appear in either.
+- 2026-12-20: Codex reviewed pull request 3 with no findings. Before the merge, Joshua dropped the earlier working title and set the placeholder name "AI Coding Helper" (D24), with one authorized edit to the working-title line of `docs/SPEC.md`. The name is now defined only as `productName` in `src-tauri/tauri.conf.json`, and the window title is read from it at startup. Joshua approved the app identifier. These commits were pushed after Codex's review, so they are on the list of changes Codex did not review. Expect Codex to flag the spec edit if it reviews this pull request again.
+- 2026-12-20: Joshua ran the app. One window opened with the right title, but it was blank, which looks the same as a failed load. The app now shows one line, the product name and version. Both are read from `src-tauri/tauri.conf.json` by `vite.config.ts` when the interface is built, so the interface repeats neither and needs no permission to ask the backend. A temporary diagnostic, not committed, reported from inside the page in both the built app and development mode: before the change the page had loaded and React had rendered its empty element, with no content security policy violations, script errors or failed loads. After the change the page text is "AI Coding Helper 0.1.0", again with no problems. How it worked, for reuse: a start-up script collecting `securitypolicyviolation`, `error` and `unhandledrejection` events, and a temporary command that printed a report of the page to the terminal.
+- 2026-12-20: Joshua ran the app again and saw "AI Coding Helper 0.1.0". T0.1-03 is complete.
+- 2026-12-20: Identifier check for `io.github.8bits1beard-io.agents-app`, which has a part that starts with a digit. Apple's rule for bundle identifiers and Tauri's rule for `identifier` are the same: only letters, digits, hyphens and periods, with no rule about what a part starts with. Tauri's Windows installer page puts no limit on it. A test signature made on the Mac with this identifier was accepted and verified. The rule that each part must start with a letter is Android's, and Android also forbids hyphens; mobile apps are out of scope for 1.0. Not tested, because it needs the Apple developer account from stage 0.11: a real Developer ID signature and notarization. Nothing in Apple's documentation suggests they would differ.
