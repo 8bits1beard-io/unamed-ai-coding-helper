@@ -100,6 +100,17 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - The allowed list is recorded in `docs/DECISIONS.md`. The tools used for the check are themselves on it.
 - Status: done. The check is a script that uses only Node and Cargo, so it adds no tool (decision D29).
 
+### T0.1-08a Two tiers of allowed licenses
+
+- Serves: AGENTS.md rule on GPL-compatible dependencies. Added by Joshua on 2026-12-21 as a follow-up to T0.1-08.
+- Work: split the allowed list into licenses allowed in the shipped app and licenses allowed for build-time tools only. `Apache-2.0 WITH LLVM-exception` goes in the first. `BlueOak-1.0.0` and `CC-BY-4.0` go in the second.
+- Tests written first: the check fails if a package under either tools-only license would be bundled into the app, and passes when the same package is a build tool.
+- Checks:
+  - Those tests fail before the code is written and pass after.
+  - The check passes on the real dependency tree.
+  - Shown once and then undone: marking a real tools-only package as part of the app makes `npm run check` fail and name it.
+- Status: done (decision D30).
+
 ### T0.1-09 Secret scanning on push
 
 - Serves: AGENTS.md rule on secrets.

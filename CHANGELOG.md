@@ -14,3 +14,4 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.1-06: the product name and version are defined in one place, with tests that fail if a second copy of the name appears or a copy of the version differs (D27).
 - T0.1-07: added the header check. `npm run check` now fails if a source file lacks the three header lines, if a new kind of file has no decision, or if `package.json` or `Cargo.toml` does not name the author and the license (D28).
 - T0.1-08: added the dependency license check. `npm run check` now fails if any npm package or Rust crate states a license that is not on the allowed list, or states none (D29).
+- T0.1-08a: split the allowed licenses into two tiers. `BlueOak-1.0.0` and `CC-BY-4.0` are allowed for build tools only, and the check fails if a dependency under either would be part of the app (D30).

@@ -46,6 +46,10 @@ if (problems.length > 0) {
   );
   process.exit(1);
 }
+const shipped = (list: { shipped: boolean }[]) =>
+  list.filter((dependency) => dependency.shipped).length;
+
 console.log(
-  `License check: ${npm.length} npm packages and ${cargo.length} Rust crates checked, no problems.`,
+  `License check: ${npm.length} npm packages (${shipped(npm)} in the app) and ` +
+    `${cargo.length} Rust crates (${shipped(cargo)} in the app) checked, no problems.`,
 );
