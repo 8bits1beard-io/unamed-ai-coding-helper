@@ -1,0 +1,76 @@
+# Copyright (C) 2026 Joshua Walderbach
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
+
+# Runs the full checks and builds the app on macOS and Windows for every
+# pull request. Branch protection requires both jobs by name, so the two
+# names in the matrix below must not change.
+
+name: Checks
+
+on:
+  pull_request:
+
+# The jobs only read the repository.
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run for the older push.
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 45
+    strategy:
+      # Let both platforms finish, so one failure does not hide the other.
+      fail-fast: false
+      matrix:
+        # The one list of platforms the app is built and tested on (decision D22).
+        # Exact images, not "latest" (decision D21).
+        include:
+          - name: Checks on macOS
+            image: macos-26
+          - name: Checks on Windows
+            image: windows-2025
+
+    steps:
+      # Every action is pinned to a commit, with its release named beside it.
+      - name: Get the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1"
+          cache: npm
+
+      - name: Install Rust
+        # Installs the version named in rust-toolchain.toml.
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Reuse Rust build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: rust-${{ matrix.image }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.lock') }}
+
+      - name: Install npm packages
+        run: npm ci
+
+      - name: Run the full checks
+        run: npm run check
+
+      - name: Build the app without an installer
+        # Runs even when the checks fail, so one run shows both results.
+        if: ${{ !cancelled() }}
+        run: npm run build:app
