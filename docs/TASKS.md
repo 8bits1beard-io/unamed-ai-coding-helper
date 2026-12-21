@@ -86,7 +86,8 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - The checker passes on the whole repository.
   - Shown once and then undone: removing the header from one real source file makes `npm run check` fail and names the file.
   - The list of what counts as a source file is written in the script and recorded in `docs/DECISIONS.md`.
-- Status: open
+  - Added by Joshua on 2026-12-21: `package.json` and `Cargo.toml` name Joshua Walderbach as author and `GPL-3.0-or-later` as license in their own fields, and a test fails if either is missing or different.
+- Status: done. The rules are in `scripts/headers.ts` (decision D28).
 
 ### T0.1-08 Dependency license check
 

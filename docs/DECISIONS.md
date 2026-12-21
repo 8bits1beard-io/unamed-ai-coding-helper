@@ -183,3 +183,18 @@ Joshua decided this on 2026-12-20, during task T0.1-04. It replaces the TypeScri
 - The name is written nowhere else in the code. The window title and the line of text in the window both read it from the definition. A test fails if the name appears in any other tracked file, apart from documents and images.
 - The version has to be repeated in four files that their tools require: `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`. A test fails, and names the file, if any of them differs from the definition. To raise the version, change the definition, then change the copies the test names.
 - The final rename (spec question Q1) is a change to one line.
+
+## D28. What the header check covers (2026-12-21)
+
+This carries out D5. Joshua approved the exemption rule and asked for the metadata test on 2026-12-21, during task T0.1-07.
+
+- `npm run headers` checks every file Git tracks or would track, and is part of `npm run check`. It fails and names the file if a source file does not start with the three D5 lines. The year may be any year, because it is the year the file was created. The author, the license and the pointer to `NOTICE` must match exactly.
+- The list of what counts as a source file is in `scripts/headers.ts` and nowhere else. Today it is:
+  - `.ts`, `.tsx`, `.js` and `.rs` files, with `//` comments.
+  - `.toml` and `.yml` files, and `.gitattributes`, `.gitignore` and `.prettierignore`, with `#` comments.
+  - `.html` files, with the three lines inside a comment that opens on line 1.
+- A file with no header is exempt only by its exact path, and only if it cannot hold a comment, is rewritten by a tool, or is a legal text: `package.json`, `package-lock.json`, `tsconfig.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.lock`, the five icon files under `src-tauri/icons/`, `LICENSE` and `NOTICE`.
+- Markdown documents (`.md`) are documents, not source files, and carry no header. They name their author in their own text. This is a rule for the whole file type, not a list of names. It is the one choice here Joshua has not seen; it is listed for him in `docs/PROGRESS.md`.
+- Any other file fails the check as undecided. A new kind of file, a new JSON file or a new image needs a line in `scripts/headers.ts` before it can be committed.
+- `package.json` cannot carry the header, so it names the author and the license in its own `author` and `license` fields. `src-tauri/Cargo.toml` does the same in `authors` and `license`, as well as carrying the header. A test fails if any of the four is missing or differs from "Joshua Walderbach" and `GPL-3.0-or-later`.
+- The scripts are TypeScript run directly by Node 26, which needs no extra package.
