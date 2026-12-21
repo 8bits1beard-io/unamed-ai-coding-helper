@@ -1,0 +1,66 @@
+# Progress
+
+Author: Joshua Walderbach
+
+The running log. Read this first on every pass. It must always be current enough that a fresh session can continue from it alone.
+
+## Where things stand
+
+- Stage: 0.1 Foundation (supervised, run by hand with Joshua present).
+- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 is in progress. No code exists.
+- Next: finish T0.1-01, then T0.1-02.
+
+## Waiting on Joshua
+
+- Confirm Codex code review and automatic reviews are turned on for the repository (build plan section 9, "before stage 0.1").
+- During T0.1-09: turn on GitHub secret scanning and push protection in the repository settings.
+- During T0.1-12: approve the Claude Code permission settings.
+- After T0.1-13: turn on branch protection for `main`.
+
+## Technology checks made on 2026-12-20
+
+These are findings. T0.1-02 records them in `docs/DECISIONS.md`.
+
+### 1. Tauri automated UI testing on macOS: it works now
+
+- Tauri's WebDriver page (last updated 2026-11-25) recommends WebdriverIO with `@wdio/tauri-service`, "which works on Windows, Linux, and macOS".
+- macOS is supported through an embedded WebDriver server that runs inside the app, supplied by the Rust crate `tauri-plugin-wdio-webdriver`. No outside driver is needed.
+- The older route, running `tauri-driver` directly, is still Windows and Linux only, because macOS has no WKWebView driver.
+- Versions seen on the registries: `@wdio/tauri-service` 2.0.0 (MIT) and `tauri-plugin-wdio-webdriver` 2.0.0. The crate's license still has to be confirmed in T0.1-02.
+- The driver plugin must be in debug builds only. One WebdriverIO page shows it without that guard; the other two say to guard it. We guard it.
+- Caution: neither Tauri's nor WebdriverIO's sample GitHub workflow actually runs the tests on macOS. The claim is documented but we have not seen it run. T0.1-10 proves it or falls back.
+- Result: the fallback in build plan section 2 is not expected to be needed. It stays as the fallback.
+
+### 2. OpenCode's client library for version 2
+
+- The name is `@opencode/client`, version 2.6.6, MIT license, published from `github.com/anomalyco/opencode`. Its version numbers follow the engine's, so it is pinned to exactly 2.6.6.
+- It connects to a running server: `OpenCode.make({ baseUrl, headers })`. Events come from `client.event.subscribe()`, which is live only, with no replay and no automatic reconnection.
+- `@opencode-ai/sdk` is the version 1 library. Its latest release is 1.19.6 and it has no 2.x release. Do not use it.
+- `@opencode/sdk` 2.6.6 also exists but is a different thing: it runs the engine inside the calling program with no network listener. The app runs the bundled engine as a separate process, so `@opencode/client` is the right one.
+- OpenCode 2.6.6 is installed on Joshua's Mac, and `opencode serve --help` describes it as "Start the v2 API and web server".
+
+### Things noticed for stage 0.2 (not stage 0.1 work)
+
+- The document at `https://opencode.ai/docs/openapi.json` gives its own version as `0.0.1` and calls itself experimental. It cannot be tied to engine 2.6.6 by its version number. Stage 0.2 should take the interface from the pinned 2.6.6 package rather than trust the live address.
+- The client's documentation shows sign-in through request headers and does not mention a server password. The spec's engine test saw `opencode serve` protect itself with a password. Stage 0.2 must work out exactly how the password is passed for 2.6.6 before F-ENG-2 is built.
+- From Joshua, 2026-12-20: OpenCode's API page describes a pairing flow. `POST /api/pair` gives a single-use code, which is redeemed for a session token that is used as the password. This is the likely answer to the point above and the first thing to test for F-ENG-2.
+- OpenCode's documentation installs with `bun`. The packages are ordinary npm packages, so npm is used.
+
+## Blocked tasks
+
+None.
+
+## Pull requests that need review
+
+None.
+
+## Usage per task
+
+| Task | Rough usage | Notes |
+| --- | --- | --- |
+| Stage 0.1 planning | One short session | Technology checks and task list. No code. |
+
+## Log
+
+- 2026-12-20: Read the spec, build plan and decisions. Checked the two items in build plan section 2. Wrote the stage 0.1 task list and created the tracking files. Stopped for Joshua's approval.
+- 2026-12-20: Joshua approved with three changes: GitHub test runs moved up to T0.1-05, a `git status` check before T0.1-01, and a Codex response with no findings counts as a review. Started T0.1-01. `git status` showed only the four new tracking files untracked; `AGENTS.md`, `CLAUDE.md`, `NOTICE` and the existing `docs/` files were already tracked.
