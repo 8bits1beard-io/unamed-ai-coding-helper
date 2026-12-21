@@ -6,13 +6,13 @@
 // Rust crate the app depends on, directly or not, must state a license that
 // can be combined with GPL version 3 or later.
 
-/**
- * The licenses a dependency may have, by SPDX identifier. This is the whole
- * list: anything not written here fails the check. Add a license only after
- * checking it against the Free Software Foundation's license list, and
- * record the addition in docs/DECISIONS.md.
- */
-export const ALLOWED: readonly string[] = [
+// The allowed licenses, by SPDX identifier, in two tiers. These two lists
+// are the whole of it: anything not written here fails the check. Add a
+// license only after checking it against the Free Software Foundation's
+// license list, and record the addition in docs/DECISIONS.md.
+
+/** Licenses allowed for anything, including code that becomes part of the app. */
+export const ALLOWED_IN_APP: readonly string[] = [
   // On the Free Software Foundation's list as compatible with the GPL.
   "0BSD",
   "Apache-2.0",
@@ -30,13 +30,29 @@ export const ALLOWED: readonly string[] = [
   "GPL-3.0-or-later",
   // Apache-2.0 with an added permission, so it allows whatever Apache-2.0 allows.
   "Apache-2.0 WITH LLVM-exception",
-  // Used only by tools that build and check the app. Not part of the app.
+];
+
+/**
+ * Licenses allowed only for tools that build and check the app. A
+ * dependency that would be part of the app fails under these.
+ */
+export const ALLOWED_FOR_TOOLS_ONLY: readonly string[] = [
   "BlueOak-1.0.0",
   "CC-BY-4.0",
 ];
 
+const ALLOWED_FOR_TOOLS: readonly string[] = [
+  ...ALLOWED_IN_APP,
+  ...ALLOWED_FOR_TOOLS_ONLY,
+];
+
 /** One dependency, as read from a lockfile or from Cargo. */
 export type Dependency = {
+  /**
+   * Whether the dependency would be part of the app that users install. If
+   * there is any doubt it is true, which is the stricter case.
+   */
+  shipped: boolean;
   source: "npm" | "cargo";
   name: string;
   version: string;
@@ -44,11 +60,15 @@ export type Dependency = {
 };
 
 /**
- * Whether a license expression is satisfied by the allowed list. With OR,
+ * Whether a license expression is satisfied by a list of licenses, which is
+ * the list for the app unless another is given. With OR,
  * one allowed choice is enough. With AND, every part must be allowed. An
  * expression that cannot be read is not allowed.
  */
-export function isAllowed(expression: string): boolean {
+export function isAllowed(
+  expression: string,
+  allowed: readonly string[] = ALLOWED_IN_APP,
+): boolean {
   // Older Cargo manifests write a choice as "MIT/Apache-2.0".
   const tokens = expression
     .replaceAll("/", " OR ")
@@ -109,7 +129,7 @@ export function isAllowed(expression: string): boolean {
       position += 2;
       license = `${token} WITH ${exception}`;
     }
-    return ALLOWED.includes(license);
+    return allowed.includes(license);
   }
 
   const result = choice();
@@ -120,20 +140,29 @@ export function isAllowed(expression: string): boolean {
 export function findProblems(dependencies: Dependency[]): string[] {
   const problems: string[] = [];
 
-  for (const { source, name, version, license } of dependencies) {
+  for (const { shipped, source, name, version, license } of dependencies) {
     const label = `${source} ${name} ${version}`;
     if (typeof license !== "string" || license.trim() === "") {
       problems.push(`${label}: states no license that can be read`);
-    } else if (!isAllowed(license)) {
+    } else if (!isAllowed(license, ALLOWED_FOR_TOOLS)) {
       problems.push(
         `${label}: license "${license}" is not on the allowed list`,
+      );
+    } else if (shipped && !isAllowed(license, ALLOWED_IN_APP)) {
+      problems.push(
+        `${label}: license "${license}" is allowed for build tools only, ` +
+          "and this dependency would be part of the app",
       );
     }
   }
   return problems;
 }
 
-/** Every package in the text of a package-lock.json, for every platform. */
+/**
+ * Every package in the text of a package-lock.json, for every platform. A
+ * package is part of the app unless the lockfile marks it as needed for
+ * development only.
+ */
 export function npmDependencies(lockText: string): Dependency[] {
   const packages: unknown = JSON.parse(lockText).packages;
   if (typeof packages !== "object" || packages === null) {
@@ -143,7 +172,7 @@ export function npmDependencies(lockText: string): Dependency[] {
   const dependencies = Object.entries(
     packages as Record<
       string,
-      { name?: string; version?: string; license?: unknown }
+      { name?: string; version?: string; license?: unknown; dev?: boolean }
     >,
   ).map(([path, entry]): Dependency => {
     const marker = "node_modules/";
@@ -152,6 +181,8 @@ export function npmDependencies(lockText: string): Dependency[] {
         ? (entry.name ?? "(this package)")
         : path.slice(path.lastIndexOf(marker) + marker.length);
     return {
+      // npm marks a package "dev" only if nothing in the app needs it.
+      shipped: entry.dev !== true,
       source: "npm",
       name,
       version: entry.version ?? "(no version)",
@@ -165,23 +196,63 @@ export function npmDependencies(lockText: string): Dependency[] {
   return dependencies;
 }
 
-/** Every package in the output of "cargo metadata", for every platform. */
+type CargoMetadata = {
+  packages?: { id: string; name: string; version: string; license: unknown }[];
+  workspace_members?: string[];
+  resolve?: {
+    nodes?: {
+      id: string;
+      deps: { pkg: string; dep_kinds: { kind: string | null }[] }[];
+    }[];
+  } | null;
+};
+
+/**
+ * Every package in the output of "cargo metadata", for every platform. A
+ * crate is part of the app if the app reaches it through ordinary
+ * dependencies alone. A crate reached only through a build dependency or a
+ * test dependency is a tool. Crates that write code while the app is
+ * compiled count as part of the app, which is the stricter reading.
+ */
 export function cargoDependencies(metadataText: string): Dependency[] {
-  const packages: unknown = JSON.parse(metadataText).packages;
+  const metadata = JSON.parse(metadataText) as CargoMetadata;
+  const packages = metadata.packages;
+  const roots = metadata.workspace_members;
+  const nodes = metadata.resolve?.nodes;
+
   if (!Array.isArray(packages) || packages.length === 0) {
     throw new Error("Cargo reported no packages");
   }
+  if (!Array.isArray(roots) || roots.length === 0 || !Array.isArray(nodes)) {
+    throw new Error(
+      "Cargo did not report how the packages depend on each other",
+    );
+  }
 
-  return packages.map(
-    (entry: {
-      name: string;
-      version: string;
-      license: unknown;
-    }): Dependency => ({
-      source: "cargo",
-      name: entry.name,
-      version: entry.version,
-      license: entry.license,
-    }),
-  );
+  const ordinary = new Map<string, string[]>();
+  for (const node of nodes) {
+    ordinary.set(
+      node.id,
+      node.deps
+        .filter((dep) => dep.dep_kinds.some(({ kind }) => kind === null))
+        .map((dep) => dep.pkg),
+    );
+  }
+
+  const shipped = new Set<string>();
+  const waiting = [...roots];
+  for (let id = waiting.pop(); id !== undefined; id = waiting.pop()) {
+    if (!shipped.has(id)) {
+      shipped.add(id);
+      waiting.push(...(ordinary.get(id) ?? []));
+    }
+  }
+
+  return packages.map((entry): Dependency => ({
+    shipped: shipped.has(entry.id),
+    source: "cargo",
+    name: entry.name,
+    version: entry.version,
+    license: entry.license,
+  }));
 }

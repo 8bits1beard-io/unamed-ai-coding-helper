@@ -6,6 +6,8 @@
 
 import { expect, test } from "vitest";
 import {
+  ALLOWED_FOR_TOOLS_ONLY,
+  ALLOWED_IN_APP,
   cargoDependencies,
   findProblems,
   isAllowed,
@@ -14,14 +16,22 @@ import {
 
 test("passes a dependency list that holds only compatible licenses", () => {
   const problems = findProblems([
-    { source: "npm", name: "react", version: "19.3.1", license: "MIT" },
     {
+      shipped: true,
+      source: "npm",
+      name: "react",
+      version: "19.3.1",
+      license: "MIT",
+    },
+    {
+      shipped: true,
       source: "cargo",
       name: "tauri",
       version: "2.13.1",
       license: "Apache-2.0 OR MIT",
     },
     {
+      shipped: true,
       source: "cargo",
       name: "cssparser",
       version: "0.38.0",
@@ -34,9 +44,27 @@ test("passes a dependency list that holds only compatible licenses", () => {
 
 test("fails a dependency list that holds an incompatible license, and names the dependency", () => {
   const problems = findProblems([
-    { source: "npm", name: "react", version: "19.3.1", license: "MIT" },
-    { source: "npm", name: "closed", version: "1.0.0", license: "SSPL-1.0" },
-    { source: "cargo", name: "old", version: "0.1.0", license: "GPL-2.0-only" },
+    {
+      shipped: true,
+      source: "npm",
+      name: "react",
+      version: "19.3.1",
+      license: "MIT",
+    },
+    {
+      shipped: true,
+      source: "npm",
+      name: "closed",
+      version: "1.0.0",
+      license: "SSPL-1.0",
+    },
+    {
+      shipped: true,
+      source: "cargo",
+      name: "old",
+      version: "0.1.0",
+      license: "GPL-2.0-only",
+    },
   ]);
 
   expect(problems).toHaveLength(2);
@@ -47,10 +75,29 @@ test("fails a dependency list that holds an incompatible license, and names the 
 
 test("fails a dependency that states no license", () => {
   const problems = findProblems([
-    { source: "npm", name: "blank", version: "1.0.0", license: undefined },
-    { source: "cargo", name: "file-only", version: "1.0.0", license: null },
-    { source: "npm", name: "empty", version: "1.0.0", license: "" },
     {
+      shipped: true,
+      source: "npm",
+      name: "blank",
+      version: "1.0.0",
+      license: undefined,
+    },
+    {
+      shipped: true,
+      source: "cargo",
+      name: "file-only",
+      version: "1.0.0",
+      license: null,
+    },
+    {
+      shipped: true,
+      source: "npm",
+      name: "empty",
+      version: "1.0.0",
+      license: "",
+    },
+    {
+      shipped: true,
       source: "npm",
       name: "unlicensed",
       version: "1.0.0",
@@ -122,21 +169,44 @@ test("lists every package in an npm lockfile", () => {
     packages: {
       "": { name: "root", version: "0.1.0", license: "GPL-3.0-or-later" },
       "node_modules/react": { version: "19.3.1", license: "MIT" },
-      "node_modules/@scope/tool": { version: "1.2.3", license: "ISC" },
-      "node_modules/a/node_modules/nested": { version: "2.0.0" },
+      "node_modules/@scope/tool": {
+        version: "1.2.3",
+        license: "ISC",
+        dev: true,
+      },
+      "node_modules/a/node_modules/nested": { version: "2.0.0", dev: true },
     },
   });
 
   expect(npmDependencies(lock)).toEqual([
     {
+      shipped: true,
       source: "npm",
       name: "root",
       version: "0.1.0",
       license: "GPL-3.0-or-later",
     },
-    { source: "npm", name: "react", version: "19.3.1", license: "MIT" },
-    { source: "npm", name: "@scope/tool", version: "1.2.3", license: "ISC" },
-    { source: "npm", name: "nested", version: "2.0.0", license: undefined },
+    {
+      shipped: true,
+      source: "npm",
+      name: "react",
+      version: "19.3.1",
+      license: "MIT",
+    },
+    {
+      shipped: false,
+      source: "npm",
+      name: "@scope/tool",
+      version: "1.2.3",
+      license: "ISC",
+    },
+    {
+      shipped: false,
+      source: "npm",
+      name: "nested",
+      version: "2.0.0",
+      license: undefined,
+    },
   ]);
 });
 
@@ -150,28 +220,189 @@ test("does not accept a license that an npm package writes as anything but text"
   expect(findProblems(npmDependencies(lock))).toHaveLength(1);
 });
 
-test("lists every package that Cargo reports", () => {
-  const metadata = JSON.stringify({
-    packages: [
-      { name: "tauri", version: "2.13.1", license: "Apache-2.0 OR MIT" },
-      { name: "file-only", version: "1.0.0", license: null },
-    ],
+/** A small "cargo metadata" result: app needs a and (to build) b; a needs c; b needs c and d. */
+function sampleMetadata(): {
+  packages: { id: string; name: string; version: string; license: unknown }[];
+  workspace_members: string[];
+  resolve: {
+    nodes: {
+      id: string;
+      deps: { pkg: string; dep_kinds: { kind: string | null }[] }[];
+    }[];
+  };
+} {
+  const pkg = (name: string, license: unknown) => ({
+    id: `id-${name}`,
+    name,
+    version: "1.0.0",
+    license,
   });
+  const dep = (name: string, ...kinds: (string | null)[]) => ({
+    pkg: `id-${name}`,
+    dep_kinds: kinds.map((kind) => ({ kind })),
+  });
+  return {
+    packages: [
+      pkg("app", "GPL-3.0-or-later"),
+      pkg("a", "Apache-2.0 OR MIT"),
+      pkg("b", "MIT"),
+      pkg("c", "MIT"),
+      pkg("d", null),
+      pkg("e", "MIT"),
+    ],
+    workspace_members: ["id-app"],
+    resolve: {
+      nodes: [
+        {
+          id: "id-app",
+          deps: [dep("a", null), dep("b", "build"), dep("e", "dev")],
+        },
+        { id: "id-a", deps: [dep("c", null)] },
+        { id: "id-b", deps: [dep("c", null), dep("d", null)] },
+        { id: "id-c", deps: [] },
+        { id: "id-d", deps: [] },
+        { id: "id-e", deps: [] },
+      ],
+    },
+  };
+}
 
-  expect(cargoDependencies(metadata)).toEqual([
+test("lists every package that Cargo reports, and marks the ones built into the app", () => {
+  const dependencies = cargoDependencies(JSON.stringify(sampleMetadata()));
+
+  expect(dependencies).toEqual([
     {
+      shipped: true,
       source: "cargo",
-      name: "tauri",
-      version: "2.13.1",
+      name: "app",
+      version: "1.0.0",
+      license: "GPL-3.0-or-later",
+    },
+    {
+      shipped: true,
+      source: "cargo",
+      name: "a",
+      version: "1.0.0",
       license: "Apache-2.0 OR MIT",
     },
-    { source: "cargo", name: "file-only", version: "1.0.0", license: null },
+    {
+      shipped: false,
+      source: "cargo",
+      name: "b",
+      version: "1.0.0",
+      license: "MIT",
+    },
+    {
+      shipped: true,
+      source: "cargo",
+      name: "c",
+      version: "1.0.0",
+      license: "MIT",
+    },
+    {
+      shipped: false,
+      source: "cargo",
+      name: "d",
+      version: "1.0.0",
+      license: null,
+    },
+    {
+      shipped: false,
+      source: "cargo",
+      name: "e",
+      version: "1.0.0",
+      license: "MIT",
+    },
   ]);
+});
+
+test("counts a crate as built into the app if any ordinary path reaches it", () => {
+  const metadata = sampleMetadata();
+  // b is now needed both to build the app and by the app itself.
+  metadata.resolve.nodes[0].deps[1].dep_kinds.push({ kind: null });
+
+  const shipped = cargoDependencies(JSON.stringify(metadata))
+    .filter((dependency) => dependency.shipped)
+    .map((dependency) => dependency.name);
+
+  expect(shipped).toEqual(["app", "a", "b", "c", "d"]);
+});
+
+test("allows a tools-only license for a build tool but not in the app", () => {
+  for (const license of ALLOWED_FOR_TOOLS_ONLY) {
+    const tool = {
+      source: "npm",
+      name: "tool",
+      version: "1.0.0",
+      license,
+    } as const;
+
+    expect(findProblems([{ ...tool, shipped: false }]), license).toEqual([]);
+
+    const problems = findProblems([{ ...tool, shipped: true }]);
+    expect(problems, license).toHaveLength(1);
+    expect(problems[0]).toContain("build tools only");
+  }
+});
+
+test("applies the tiers to each part of a license expression", () => {
+  const shipped = (license: string) =>
+    findProblems([
+      { shipped: true, source: "cargo", name: "x", version: "1.0.0", license },
+    ]).length === 0;
+
+  expect(shipped("BlueOak-1.0.0 OR MIT")).toBe(true);
+  expect(shipped("BlueOak-1.0.0 AND MIT")).toBe(false);
+  expect(shipped("CC-BY-4.0")).toBe(false);
+  expect(shipped("Apache-2.0 WITH LLVM-exception")).toBe(true);
+});
+
+test("keeps the two tiers apart", () => {
+  expect(ALLOWED_IN_APP).toContain("Apache-2.0 WITH LLVM-exception");
+  expect(ALLOWED_FOR_TOOLS_ONLY).toEqual(["BlueOak-1.0.0", "CC-BY-4.0"]);
+  for (const license of ALLOWED_FOR_TOOLS_ONLY) {
+    expect(ALLOWED_IN_APP).not.toContain(license);
+    expect(isAllowed(license)).toBe(false);
+    expect(
+      isAllowed(license, [...ALLOWED_IN_APP, ...ALLOWED_FOR_TOOLS_ONLY]),
+    ).toBe(true);
+  }
+});
+
+test("treats an npm package as part of the app unless the lockfile marks it as a development tool", () => {
+  const lock = JSON.stringify({
+    packages: {
+      "node_modules/plain": { version: "1.0.0", license: "MIT" },
+      "node_modules/tool": { version: "1.0.0", license: "MIT", dev: true },
+      "node_modules/maybe": {
+        version: "1.0.0",
+        license: "MIT",
+        devOptional: true,
+      },
+      "node_modules/extra": {
+        version: "1.0.0",
+        license: "MIT",
+        optional: true,
+      },
+    },
+  });
+
+  expect(npmDependencies(lock).map((dependency) => dependency.shipped)).toEqual(
+    [true, false, true, true],
+  );
 });
 
 test("fails rather than pass an empty or unreadable list", () => {
   expect(() => npmDependencies(JSON.stringify({ packages: {} }))).toThrow();
   expect(() => npmDependencies(JSON.stringify({}))).toThrow();
   expect(() => cargoDependencies(JSON.stringify({ packages: [] }))).toThrow();
+  expect(() =>
+    cargoDependencies(JSON.stringify({ ...sampleMetadata(), resolve: null })),
+  ).toThrow();
+  expect(() =>
+    cargoDependencies(
+      JSON.stringify({ ...sampleMetadata(), workspace_members: [] }),
+    ),
+  ).toThrow();
   expect(() => cargoDependencies(JSON.stringify({}))).toThrow();
 });
