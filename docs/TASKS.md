@@ -37,11 +37,11 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
 - Serves: F-PLAT-1.
 - Work: scaffold a Tauri 2 app with TypeScript, React and Vite. One empty window. Every source file gets the D5 header. Lockfiles are committed.
 - Checks:
-  - `npm run tauri build -- --debug` finishes with exit code 0 on the Mac.
+  - `npm run build:app` finishes with exit code 0 on the Mac. It builds the app without an installer (decision D23).
   - Joshua starts the app with `npm run tauri dev` and sees one window open.
   - `git status` is clean after a build, which proves build output is ignored.
   - Windows is proved in T0.1-05.
-- Status: open
+- Status: done, except for the one check only Joshua can make: starting the app and seeing the window.
 
 ### T0.1-04 One command for each check
 
@@ -125,7 +125,7 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
 ### T0.1-11 Installers from the test runs
 
 - Serves: build plan section 7 (each stage ends with installers built by the test runs).
-- Work: the workflow builds an unsigned release installer on each platform and uploads it. Signing waits for stage 0.11.
+- Work: the workflow builds an unsigned release installer on each platform and uploads it: Apple Silicon on macOS and x64 on Windows (decision D22). Installers are built in the GitHub runs only, never locally (decision D23). Signing waits for stage 0.11.
 - Checks:
   - A macOS installer and a Windows installer are attached to the run and can be downloaded.
   - Joshua installs the macOS one and sees the window open.

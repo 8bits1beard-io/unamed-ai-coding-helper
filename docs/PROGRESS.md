@@ -7,12 +7,15 @@ The running log. Read this first on every pass. It must always be current enough
 ## Where things stand
 
 - Stage: 0.1 Foundation (supervised, run by hand with Joshua present).
-- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 and T0.1-02 are done. No code exists.
-- Next: T0.1-03, the empty Tauri app.
+- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-03 are done. The repository holds an empty Tauri app that opens one window.
+- Next: T0.1-04, one command for each check.
+- Local builds: always `npm run build:app`. Never build an installer locally (D23).
 - Cycle changes (build plan section 4, decisions D11 and D12): make every commit first, with the tracking-file update as the last one, and only then open the pull request, so Codex's one automatic review covers everything. Ask Codex again only after pushing fixes for its findings.
 
 ## Waiting on Joshua
 
+- T0.1-03: run `npm run tauri dev` and confirm one window opens.
+- Confirm or replace the app identifier `io.github.8bits1beard-io.agents-app` in `src-tauri/tauri.conf.json`. It names the app to the operating system and decides where its data and keychain entries live, so it should be settled before stage 0.3 stores anything. It was chosen so that it does not contain the product name, which is not final.
 - During T0.1-09: turn on GitHub secret scanning and push protection in the repository settings.
 - During T0.1-12: approve the Claude Code permission settings.
 - After T0.1-13: turn on branch protection for `main`.
@@ -69,6 +72,7 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 | Stage 0.1 planning | One short session | Technology checks and task list. No code. |
 | T0.1-01 | Small, same session | Documents only. |
 | T0.1-02 | Small, same session | Registry lookups and one documentation pass. Documents only. |
+| T0.1-03 | Small to medium, same session | Scaffold written by hand, two builds. |
 
 ## Log
 
@@ -79,3 +83,5 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-20: Pull request 1 merged. All eight files in build plan section 3 are on `main`. Codex's second review raised one finding, which was answered and is on the review list above.
 - 2026-12-20: T0.1-02. Checked every row of the build plan's section 2 table and recorded D13 to D21. No blocker and no choice differs from the build plan. Two choices the plan left open were made: `rusqlite` for SQLite, used from the Rust side only (D18), and `keyring` for the keychain (D19). Tauri 3 exists as an alpha and is not used (D14).
 - 2026-12-20: Joshua decided the 1.0 installers are Apple Silicon only on macOS and x64 only on Windows. Recorded as D22, with the two other installers added to `docs/IDEAS.md`. This was committed on the T0.1-03 branch, not pushed to pull request 2, so that Codex's one review of each pull request covers everything in it (D12).
+- 2026-12-20: Pull request 2 merged. Codex reviewed it with no findings.
+- 2026-12-20: T0.1-03. Wrote the empty Tauri 2.13.1 app by hand, with the D5 header on every source file, exact version pins, both lockfiles and Rust pinned to 1.100.1. The first build also made an installer, which opened a disk image window and a macOS prompt to control Finder. Joshua stopped it and decided D23: local builds never make an installer. `npm run build:app` passes, `git status` is clean after it, the built app stays running when started, and `npm run tauri dev` got as far as starting the app. The window has not been seen by an agent; Joshua confirms that. The icons are a plain placeholder. The crate is named `app` and the npm package uses the repository name, so the product name appears only in `src-tauri/tauri.conf.json` and `index.html` until T0.1-06 puts it in one place.

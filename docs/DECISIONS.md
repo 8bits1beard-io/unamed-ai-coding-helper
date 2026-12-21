@@ -136,3 +136,12 @@ Joshua decided this on 2026-12-20. It answers the question left open in D21.
 - For 1.0 the macOS installer is built for Apple Silicon (arm64) only, and the Windows installer for x64 only. These are the two kinds of machine the GitHub test runs use, so every installer that ships has been built and tested by them.
 - An installer for Intel Macs and a native installer for Windows on ARM are not part of 1.0. Both are listed in `docs/IDEAS.md`.
 - Nothing is written in a way that would prevent adding them later. The platform is never hardcoded in the app's code. The list of platforms to build lives in one place in the workflow, and the bundled engine is chosen by the name of the platform being built, so supporting another platform means adding to that list and supplying the engine for it.
+
+## D23. Local builds never make an installer (2026-12-20)
+
+Joshua decided this on 2026-12-20, after the first local build in T0.1-03.
+
+- Building the macOS installer on the Mac opened a disk image window and made macOS ask for permission to control Finder. A prompt like that would stall an unattended run, and it changes things outside the repository folder.
+- So every local build check builds the app only, with no installer: `npm run build:app`, which runs `tauri build --debug --no-bundle`.
+- Installers are built only in the GitHub test runs (task T0.1-11).
+- Installer settings stay switched on in the Tauri config, because the GitHub runs need them. Agents never run `tauri build` locally without `--no-bundle`.
