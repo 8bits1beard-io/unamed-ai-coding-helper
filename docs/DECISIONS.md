@@ -128,3 +128,11 @@ Section 2 of the build plan asks for each working choice to be checked against i
 - The workflow names the exact images, `macos-26` and `windows-2025`, so that a change to what "latest" means cannot alter the test runs unannounced.
 - The macOS runner is Apple Silicon only. Whether the macOS installer must also run on Intel Macs is a question for Joshua before T0.1-11.
 - The Rust version is pinned in the repository so that the Mac, the Windows runner and Joshua's machine all build with the same one. The Mac has Rust 1.100.1.
+
+## D22. Installers for 1.0: Apple Silicon on macOS, x64 on Windows (2026-12-20)
+
+Joshua decided this on 2026-12-20. It answers the question left open in D21.
+
+- For 1.0 the macOS installer is built for Apple Silicon (arm64) only, and the Windows installer for x64 only. These are the two kinds of machine the GitHub test runs use, so every installer that ships has been built and tested by them.
+- An installer for Intel Macs and a native installer for Windows on ARM are not part of 1.0. Both are listed in `docs/IDEAS.md`.
+- Nothing is written in a way that would prevent adding them later. The platform is never hardcoded in the app's code. The list of platforms to build lives in one place in the workflow, and the bundled engine is chosen by the name of the platform being built, so supporting another platform means adding to that list and supplying the engine for it.
