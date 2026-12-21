@@ -20,7 +20,7 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - All eight files in build plan section 3 exist on `main` after the merge.
   - `git status` is run first. If `AGENTS.md`, `CLAUDE.md`, `NOTICE` or anything under `docs/` is untracked, it goes in this pull request.
   - The pull request receives a Codex review. A Codex response with no findings counts as a review arriving. If none arrives in 20 minutes, stop and tell Joshua, because the stage cannot finish without it.
-- Status: open
+- Status: done, pull request 1. Codex reviewed with no findings.
 
 ### T0.1-02 Record the technology checks
 

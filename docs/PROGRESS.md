@@ -7,12 +7,12 @@ The running log. Read this first on every pass. It must always be current enough
 ## Where things stand
 
 - Stage: 0.1 Foundation (supervised, run by hand with Joshua present).
-- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 is in progress. No code exists.
-- Next: finish T0.1-01, then T0.1-02.
+- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 is done (pull request 1). No code exists.
+- Next: T0.1-02, record the technology checks in `docs/DECISIONS.md`.
+- Cycle change: tracking files are now updated as the last commit on the task branch, before the merge (build plan section 4, decision D11).
 
 ## Waiting on Joshua
 
-- Confirm Codex code review and automatic reviews are turned on for the repository (build plan section 9, "before stage 0.1").
 - During T0.1-09: turn on GitHub secret scanning and push protection in the repository settings.
 - During T0.1-12: approve the Claude Code permission settings.
 - After T0.1-13: turn on branch protection for `main`.
@@ -59,8 +59,10 @@ None.
 | Task | Rough usage | Notes |
 | --- | --- | --- |
 | Stage 0.1 planning | One short session | Technology checks and task list. No code. |
+| T0.1-01 | Small, same session | Documents only. |
 
 ## Log
 
 - 2026-12-20: Read the spec, build plan and decisions. Checked the two items in build plan section 2. Wrote the stage 0.1 task list and created the tracking files. Stopped for Joshua's approval.
 - 2026-12-20: Joshua approved with three changes: GitHub test runs moved up to T0.1-05, a `git status` check before T0.1-01, and a Codex response with no findings counts as a review. Started T0.1-01. `git status` showed only the four new tracking files untracked; `AGENTS.md`, `CLAUDE.md`, `NOTICE` and the existing `docs/` files were already tracked.
+- 2026-12-20: T0.1-01. Opened pull request 1 with the four tracking files. Codex is turned on and working: it started within a minute and finished the first commit with no findings. Joshua authorized one edit to `docs/BUILD_PLAN.md` in this pull request, swapping steps 11 and 12 of section 4, recorded as D11. Codex was asked to review again to cover that commit and this one. How Codex answers: an eyes reaction while it runs, comments if it has findings, a thumbs-up reaction when it finishes with none. It does not review new commits unless asked with a comment.

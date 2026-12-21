@@ -6,4 +6,4 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 
 ## Unreleased (stage 0.1 Foundation, will be v0.1.0)
 
-No tasks merged yet.
+- T0.1-01: added the task list, progress log, ideas page and changelog. Moved the tracking-file update to before the merge in the build plan's task cycle (decision D11).
