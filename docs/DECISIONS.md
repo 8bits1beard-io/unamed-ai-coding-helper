@@ -145,3 +145,13 @@ Joshua decided this on 2026-12-20, after the first local build in T0.1-03.
 - So every local build check builds the app only, with no installer: `npm run build:app`, which runs `tauri build --debug --no-bundle`.
 - Installers are built only in the GitHub test runs (task T0.1-11).
 - Installer settings stay switched on in the Tauri config, because the GitHub runs need them. Agents never run `tauri build` locally without `--no-bundle`.
+
+## D24. Product name: undecided, with the placeholder "AI Coding Helper" (2026-12-20)
+
+Joshua decided this on 2026-12-20.
+
+- The earlier working title is dropped and is not to appear anywhere in the code, the app or the documents. Until Joshua chooses the final name (spec question Q1), the placeholder is "AI Coding Helper".
+- The name is defined in exactly one place: `productName` in `src-tauri/tauri.conf.json`. The window title is read from it when the app starts. Nothing else spells the name out, so the final rename is one change. Task T0.1-06 adds the tests that keep it that way.
+- Joshua authorized one edit to `docs/SPEC.md` for this: the working-title line now says the name is undecided and gives the placeholder. Nothing else in the spec changed.
+- The app identifier, `io.github.8bits1beard-io.agents-app`, does not contain the name. Joshua approved it as it is.
+- The old title remains in the history of two commits on the T0.1-03 branch, made before this decision. History is never rewritten, because force pushing is not allowed.
