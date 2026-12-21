@@ -7,3 +7,4 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 ## Unreleased (stage 0.1 Foundation, will be v0.1.0)
 
 - T0.1-01: added the task list, progress log, ideas page and changelog. Moved the tracking-file update to before the merge in the build plan's task cycle (decision D11), and the opening of the pull request to after the last commit (decision D12).
+- T0.1-02: recorded the technology checks for every part of the build plan's section 2 as decisions D13 to D21.

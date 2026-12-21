@@ -63,3 +63,68 @@ Joshua authorized this one edit to `docs/BUILD_PLAN.md` on 2026-12-20, made in t
 Codex reviews a pull request once, automatically, when it is opened. It does not review commits pushed afterwards unless asked, and each extra request uses its smaller allowance (D7). So every commit for a task, including the tracking-file commit from D11, is made before the pull request is opened, and Codex's one automatic review covers the whole change. A second review is requested only if fixes are pushed after Codex's findings.
 
 Joshua authorized this second edit to section 4 of `docs/BUILD_PLAN.md` on 2026-12-20. It reorders steps 8 to 11 and adds the two sentences about Codex. Nothing else in the build plan changed.
+
+## D13. Technology checks for stage 0.1 (2026-12-20)
+
+Section 2 of the build plan asks for each working choice to be checked against its current documentation. Entries D14 to D21 are those checks, one per row of the section 2 table. Versions and licenses were read from the npm and crates.io registries on 2026-12-20. Every dependency is pinned to an exact version in the task that first adds it. No check found a blocker, and no choice in the build plan changed.
+
+## D14. App shell: Tauri 2.13.1 (2026-12-20)
+
+- Rust crates: `tauri` 2.13.1 and `tauri-build` 2.8.1. License: Apache-2.0 OR MIT. They need Rust 1.92 or later.
+- npm packages: `@tauri-apps/cli` 2.13.1 and `@tauri-apps/api` 2.13.0. License: Apache-2.0 OR MIT.
+- Tauri 3 exists only as an alpha (3.0.0-alpha.7). The app stays on Tauri 2, as D1 says. Registry tools show the alpha as the newest version, so versions are always written out in full and never taken as "latest".
+- Tauri's documentation gives macOS 10.15 and Windows 7 as the oldest supported systems, with WebView2 already present on Windows 10 from version 1803.
+
+## D15. Interface: TypeScript, React and Vite (2026-12-20)
+
+- `typescript` 7.1.2, Apache-2.0.
+- `react` and `react-dom` 19.3.1, MIT.
+- `vite` 8.4.4 and `@vitejs/plugin-react` 6.3.1, MIT.
+- Formatting and linting, used from T0.1-04: `prettier` 3.10.3 and `eslint` 10.17.0, both MIT.
+- Package manager: npm, with the lockfile committed.
+
+## D16. Engine: bundled as a Tauri sidecar (2026-12-20)
+
+- Tauri's sidecar page (updated 2026-12-06) confirms the mechanism. The binary is listed under `bundle.externalBin` in the Tauri config, and a copy must exist for each platform with the target name on the end, for example `opencode-aarch64-apple-darwin`.
+- It is started from Rust through `tauri-plugin-shell` 2.6.0 (Apache-2.0 OR MIT), with a permission entry that names that one binary and nothing else.
+- The engine is started from the Rust side only. The interface is given no permission to start programs.
+- The page says nothing about stopping the sidecar when the app quits. The app must do that itself, and F-ENG-1 has a test for it. This is stage 0.2 work.
+- OpenCode stays at 2.6.6 (D3). Its license is MIT.
+
+## D17. Engine API: `@opencode/client` 2.6.6 (2026-12-20)
+
+- The client library for OpenCode version 2 is the npm package `@opencode/client`, MIT, published from `github.com/anomalyco/opencode`. Its version numbers follow the engine's, so it is pinned to exactly 2.6.6.
+- `@opencode-ai/sdk` is the version 1 library. Its newest release is 1.19.6 and it has no 2.x release. It is not used.
+- `@opencode/sdk` 2.6.6 runs the engine inside the calling program with no network listener. The app runs the engine as a separate process, so it is not used either.
+- The document at `https://opencode.ai/docs/openapi.json` gives its own version as `0.0.1` and calls itself experimental, so the live address cannot be tied to engine 2.6.6. Stage 0.2 takes the interface from the pinned 2.6.6 packages and treats the live document as a reference only.
+- How the server's password is passed is not settled by the documentation read so far. Stage 0.2 settles it before F-ENG-2 is built.
+
+## D18. Local storage: SQLite through `rusqlite` 0.44.0 (2026-12-20)
+
+- `rusqlite` 0.44.0, MIT. SQLite itself is in the public domain.
+- The database is read and written from the Rust side only. The interface asks for data through named commands and never sends SQL.
+- The alternative was Tauri's own `tauri-plugin-sql` 2.7.0, which lets the interface send SQL directly. It was not chosen, because the usage log, budgets and permissions live in this database and principle 1 of the spec is safe by default.
+- The build option that compiles SQLite into the app, so that users install nothing extra, is confirmed when the database is first added in stage 0.3.
+
+## D19. Secrets: the operating system keychain through `keyring` 4.2.0 (2026-12-20)
+
+- `keyring` 4.2.0, MIT OR Apache-2.0. Its default features include the macOS Keychain store and the Windows Credential Manager store.
+- Keys are read and written from the Rust side only.
+- Its behavior on both systems is proved by the F-PROV-1 test in stage 0.4.
+
+## D20. Tests: Vitest, `cargo test` and WebdriverIO (2026-12-20)
+
+- Unit tests: `vitest` 5.1.2, MIT, for the interface, and `cargo test`, which is part of Rust, for the backend.
+- UI tests: `webdriverio` and `@wdio/cli` 10.2.0 with `@wdio/tauri-service` 2.0.0, all MIT, and the Rust crate `tauri-plugin-wdio-webdriver` 2.0.0, MIT, which needs Rust 1.92 or later.
+- Tauri's WebDriver page (updated 2026-11-25) says this route works on Windows, Linux and macOS. On macOS it works through a driver built into the app by that crate, because macOS has no outside driver for its web view.
+- So the real app is driven on both systems, and the fallback in section 2 of the build plan is not expected to be needed. It remains the fallback if task T0.1-10 cannot make the macOS run pass. Neither Tauri's nor WebdriverIO's sample GitHub workflow runs the tests on macOS, so this is documented but not yet seen working.
+- The driver crate is included in debug builds only and never in a release build.
+- License checking, used from T0.1-08: `cargo-deny` 0.22.3, MIT OR Apache-2.0, for Rust. The npm tool is chosen in that task.
+
+## D21. Test runs: GitHub Actions on macOS and Windows (2026-12-20)
+
+- GitHub's documentation says standard hosted runners are free and unlimited for public repositories, which matches D8.
+- `macos-latest` is currently macOS 26 on Apple Silicon (arm64). `windows-latest` is currently Windows Server 2025 on x64.
+- The workflow names the exact images, `macos-26` and `windows-2025`, so that a change to what "latest" means cannot alter the test runs unannounced.
+- The macOS runner is Apple Silicon only. Whether the macOS installer must also run on Intel Macs is a question for Joshua before T0.1-11.
+- The Rust version is pinned in the repository so that the Mac, the Windows runner and Joshua's machine all build with the same one. The Mac has Rust 1.100.1.
