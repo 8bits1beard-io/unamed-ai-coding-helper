@@ -59,11 +59,11 @@ One task is one small, testable change. Every task follows these steps, in this 
 5. Run everything locally: format, lint, type checks and the full test suite, not only the new tests.
 6. If anything fails, fix it and rerun. Nothing is committed while a check is failing.
 7. Commit, with a message that names the task ID.
-8. Push the branch and open a pull request that links the task and the spec feature.
-9. Wait for the GitHub test runs. If they fail, fix on the same branch.
-10. Read the Codex review. Fix every finding it raises, or reply on the pull request with the reason a finding does not apply.
-11. Update `docs/TASKS.md`, `docs/PROGRESS.md` and `CHANGELOG.md` as the last commit on the task branch, and push it.
-12. Merge when the test runs pass on that final commit and no Codex finding is left open, then start the next task.
+8. Update `docs/TASKS.md`, `docs/PROGRESS.md` and `CHANGELOG.md` as the last commit on the task branch.
+9. Push the branch and open a pull request that links the task and the spec feature. Open it only when every commit for the task, including the tracking-file commit, is on the branch, so that Codex's one automatic review covers the whole change.
+10. Wait for the GitHub test runs. If they fail, fix on the same branch.
+11. Read the Codex review. Fix every finding it raises, or reply on the pull request with the reason a finding does not apply. Ask Codex for a second review only if fixes were pushed after its findings.
+12. Merge when the test runs pass on the final commit and no Codex finding is left open, then start the next task.
 
 ### Rules that keep the cycle safe
 

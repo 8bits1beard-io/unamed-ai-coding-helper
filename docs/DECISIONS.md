@@ -57,3 +57,9 @@ Every task names the tests that prove it. Nothing is committed or merged while a
 Section 4 of the build plan had the task's updates to `docs/TASKS.md`, `docs/PROGRESS.md` and `CHANGELOG.md` as step 12, after the merge. Nothing may be pushed to `main` directly, so an update made after the merge had no way to reach `main` except inside the next task's pull request. The two steps are now swapped: the tracking-file update is the last commit on the task branch, and the merge waits for the test runs to pass on that final commit.
 
 Joshua authorized this one edit to `docs/BUILD_PLAN.md` on 2026-12-20, made in the pull request for task T0.1-01. Nothing else in the build plan changed, and the rule that agents never edit it stands.
+
+## D12. The pull request opens only when the task branch is complete (2026-12-20)
+
+Codex reviews a pull request once, automatically, when it is opened. It does not review commits pushed afterwards unless asked, and each extra request uses its smaller allowance (D7). So every commit for a task, including the tracking-file commit from D11, is made before the pull request is opened, and Codex's one automatic review covers the whole change. A second review is requested only if fixes are pushed after Codex's findings.
+
+Joshua authorized this second edit to section 4 of `docs/BUILD_PLAN.md` on 2026-12-20. It reorders steps 8 to 11 and adds the two sentences about Codex. Nothing else in the build plan changed.

@@ -9,7 +9,7 @@ The running log. Read this first on every pass. It must always be current enough
 - Stage: 0.1 Foundation (supervised, run by hand with Joshua present).
 - State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 is done (pull request 1). No code exists.
 - Next: T0.1-02, record the technology checks in `docs/DECISIONS.md`.
-- Cycle change: tracking files are now updated as the last commit on the task branch, before the merge (build plan section 4, decision D11).
+- Cycle changes (build plan section 4, decisions D11 and D12): make every commit first, with the tracking-file update as the last one, and only then open the pull request, so Codex's one automatic review covers everything. Ask Codex again only after pushing fixes for its findings.
 
 ## Waiting on Joshua
 
@@ -66,3 +66,4 @@ None.
 - 2026-12-20: Read the spec, build plan and decisions. Checked the two items in build plan section 2. Wrote the stage 0.1 task list and created the tracking files. Stopped for Joshua's approval.
 - 2026-12-20: Joshua approved with three changes: GitHub test runs moved up to T0.1-05, a `git status` check before T0.1-01, and a Codex response with no findings counts as a review. Started T0.1-01. `git status` showed only the four new tracking files untracked; `AGENTS.md`, `CLAUDE.md`, `NOTICE` and the existing `docs/` files were already tracked.
 - 2026-12-20: T0.1-01. Opened pull request 1 with the four tracking files. Codex is turned on and working: it started within a minute and finished the first commit with no findings. Joshua authorized one edit to `docs/BUILD_PLAN.md` in this pull request, swapping steps 11 and 12 of section 4, recorded as D11. Codex was asked to review again to cover that commit and this one. How Codex answers: an eyes reaction while it runs, comments if it has findings, a thumbs-up reaction when it finishes with none. It does not review new commits unless asked with a comment.
+- 2026-12-20: Joshua authorized a second edit to section 4 of the build plan, recorded as D12, and it was added to pull request 1. This commit was pushed after the second Codex review was requested, so Codex may not have seen it. No third review was requested, in line with D12.
