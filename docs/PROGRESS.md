@@ -7,9 +7,9 @@ The running log. Read this first on every pass. It must always be current enough
 ## Where things stand
 
 - Stage: 0.1 Foundation (supervised, run by hand with Joshua present).
-- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-05 are done. The repository holds an empty Tauri app that opens one window and shows its name and version.
-- Next: T0.1-06, product name and version in one place.
-- From now on a pull request merges only when "Checks on macOS" and "Checks on Windows" both pass on its final commit.
+- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-06 are done. The repository holds an empty Tauri app that opens one window and shows its name and version.
+- Next: T0.1-07, the header check.
+- Branch protection is on for `main` (see below). A pull request merges only when "Checks on macOS" and "Checks on Windows" both pass on its final commit and its branch is up to date with `main`.
 - Before every commit: `npm run check`. It runs format, lint, typecheck and test for the interface and the Rust backend.
 - Local builds: always `npm run build:app`. Never build an installer locally (D23).
 - Cycle changes (build plan section 4, decisions D11 and D12): make every commit first, with the tracking-file update as the last one, and only then open the pull request, so Codex's one automatic review covers everything. Ask Codex again only after pushing fixes for its findings.
@@ -18,7 +18,15 @@ The running log. Read this first on every pass. It must always be current enough
 
 - During T0.1-09: turn on GitHub secret scanning and push protection in the repository settings.
 - During T0.1-12: approve the Claude Code permission settings.
-- After T0.1-13: turn on branch protection for `main`, requiring the checks named "Checks on macOS" and "Checks on Windows".
+
+## Branch protection
+
+Joshua turned on branch protection for `main` on 2026-12-21, earlier than the build plan's "end of stage 0.1". The settings, as read back from GitHub:
+
+- A pull request is required. No approving review is required.
+- The checks "Checks on macOS" and "Checks on Windows" must pass.
+- The branch must be up to date with `main` before it merges. So each task branch starts from the latest `main`, and if `main` moves while a pull request is open, the branch is brought up to date by merging `main` into it, never by force pushing.
+- The rules apply to administrators too.
 
 ## Technology checks made on 2026-12-20
 
@@ -76,6 +84,7 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 | T0.1-03 | Small to medium, same session | Scaffold written by hand, several builds, two changes asked for by Joshua before the merge. |
 | T0.1-04 | Small, same session | One question to Joshua about the lint tool. |
 | T0.1-05 | Small, new session day | Mostly waiting: about ten minutes for the first runs on each platform. |
+| T0.1-06 | Small, same session | Tests, one small function, five fault demonstrations. |
 
 ## Log
 
@@ -98,3 +107,6 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-20: Pull request 4 merged. Codex reviewed it with no findings.
 - 2026-12-21: T0.1-05. Wrote the workflow and tried it first on draft pull request 5, which held one deliberately failing test. Both jobs failed at the test step with the expected message, after format, lint and typecheck had passed, and the app built on both platforms. That is the first proof the app builds on Windows. The draft was closed without merging and its branch deleted. The workflow needed no fixes. The first runs took about ten minutes with nothing saved from earlier runs. Build output is saved for reuse only when a job passes.
 - Still unknown: whether the Rust commands need the interface built first. The commands build it first, which costs about a second, so it was left as it is.
+- 2026-12-21: Pull request 6 merged after both jobs passed. Codex reviewed it with no findings. Joshua turned on branch protection for `main`.
+- 2026-12-21: T0.1-06. The name was already defined once (D24). This task added the version to the same rule and the tests that guard both (D27). The Rust test for the window title was written first and failed until its function existed. The three interface tests passed on their first run, because the code already met them; each was then shown to fail on a deliberate fault: a different version in `package.json`, a different version in `Cargo.toml`, and the name written a second time in the interface. A fourth fault, the name repeated as a window title in the config, failed the Rust test. Changing the name in the definition and nowhere else left `npm run check` passing, and the built app and interface held the new name and not the old one. All faults were undone. The version is 0.1.0.
+- Limit of these tests: Tauri's test runtime does not record window titles, so no unit test can read the real window's title. The Rust test checks the function that supplies the title. Joshua has seen the real title, and the UI test in T0.1-10 will check it automatically.

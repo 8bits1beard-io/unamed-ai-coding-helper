@@ -176,3 +176,10 @@ Joshua decided this on 2026-12-20, during task T0.1-04. It replaces the TypeScri
 - Node is 26.15.1, the version on Joshua's Mac. Rust comes from `rust-toolchain.toml`.
 - `.gitattributes` gives text files the same line endings on both systems. Without it the format check would fail on Windows.
 - A change to the workflow is tried first on a draft pull request. Codex does not review drafts, so this uses none of its allowance.
+
+## D27. Name and version: one definition, and tests that guard it (2026-12-21)
+
+- The product name and the version are both defined in `src-tauri/tauri.conf.json`, as `productName` and `version`. This extends D24, which covered the name.
+- The name is written nowhere else in the code. The window title and the line of text in the window both read it from the definition. A test fails if the name appears in any other tracked file, apart from documents and images.
+- The version has to be repeated in four files that their tools require: `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`. A test fails, and names the file, if any of them differs from the definition. To raise the version, change the definition, then change the copies the test names.
+- The final rename (spec question Q1) is a change to one line.
