@@ -7,8 +7,9 @@ The running log. Read this first on every pass. It must always be current enough
 ## Where things stand
 
 - Stage: 0.1 Foundation (supervised, run by hand with Joshua present).
-- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-04 are done. The repository holds an empty Tauri app that opens one window and shows its name and version.
-- Next: T0.1-05, GitHub test runs on macOS and Windows.
+- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-05 are done. The repository holds an empty Tauri app that opens one window and shows its name and version.
+- Next: T0.1-06, product name and version in one place.
+- From now on a pull request merges only when "Checks on macOS" and "Checks on Windows" both pass on its final commit.
 - Before every commit: `npm run check`. It runs format, lint, typecheck and test for the interface and the Rust backend.
 - Local builds: always `npm run build:app`. Never build an installer locally (D23).
 - Cycle changes (build plan section 4, decisions D11 and D12): make every commit first, with the tracking-file update as the last one, and only then open the pull request, so Codex's one automatic review covers everything. Ask Codex again only after pushing fixes for its findings.
@@ -17,7 +18,7 @@ The running log. Read this first on every pass. It must always be current enough
 
 - During T0.1-09: turn on GitHub secret scanning and push protection in the repository settings.
 - During T0.1-12: approve the Claude Code permission settings.
-- After T0.1-13: turn on branch protection for `main`.
+- After T0.1-13: turn on branch protection for `main`, requiring the checks named "Checks on macOS" and "Checks on Windows".
 
 ## Technology checks made on 2026-12-20
 
@@ -74,6 +75,7 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 | T0.1-02 | Small, same session | Registry lookups and one documentation pass. Documents only. |
 | T0.1-03 | Small to medium, same session | Scaffold written by hand, several builds, two changes asked for by Joshua before the merge. |
 | T0.1-04 | Small, same session | One question to Joshua about the lint tool. |
+| T0.1-05 | Small, new session day | Mostly waiting: about ten minutes for the first runs on each platform. |
 
 ## Log
 
@@ -93,3 +95,6 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-20: Pull request 3 merged.
 - 2026-12-20: T0.1-04. Added `npm run format`, `lint`, `typecheck`, `test` and `check`. Found that ESLint's TypeScript tooling does not support TypeScript 7; Joshua chose TypeScript 6.0.3 (D25). Tests were written first. The Rust test failed to compile until the code it needs existed, then passed. The interface test passed on its first run, because the line it checks was added in T0.1-03 at Joshua's request; it was shown to fail when the version was taken out of the app. Eight deliberate faults, four on each side of the app, each made the matching command fail and were undone: bad formatting, a lint error, a type error on the interface side, and a false assertion. `npm run check` failed with one fault present and passes on the clean tree. `npm run build:app` still passes.
 - Note for T0.1-05: the Rust lint and test commands run `npm run build` first, so the built interface exists on a fresh checkout. Running the Rust tests locally without it also passed, so this may not be needed, but it has not been tried on a truly clean machine. The GitHub runs will show it.
+- 2026-12-20: Pull request 4 merged. Codex reviewed it with no findings.
+- 2026-12-21: T0.1-05. Wrote the workflow and tried it first on draft pull request 5, which held one deliberately failing test. Both jobs failed at the test step with the expected message, after format, lint and typecheck had passed, and the app built on both platforms. That is the first proof the app builds on Windows. The draft was closed without merging and its branch deleted. The workflow needed no fixes. The first runs took about ten minutes with nothing saved from earlier runs. Build output is saved for reuse only when a job passes.
+- Still unknown: whether the Rust commands need the interface built first. The commands build it first, which costs about a second, so it was left as it is.
