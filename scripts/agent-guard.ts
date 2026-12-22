@@ -99,12 +99,88 @@ function program(word: string): string {
   return word.slice(word.lastIndexOf("/") + 1);
 }
 
-/** The protected file a path names, if it names one. */
+/** Each protected file by its name alone, without its folder. */
+const PROTECTED_NAMES = new Map(
+  PROTECTED_FILES.map((file) => [program(file), file]),
+);
+
+/**
+ * The protected file a path names, if it names one. Only the file's own
+ * name is compared, not its folder, because a command can be run from
+ * inside the folder ("cd docs", "git -C docs") and then names the file
+ * without it. So any file called SPEC.md or settings.json counts, wherever
+ * it is. That refuses a little too much, which is the safe side.
+ */
 function isProtectedFile(word: string): string | undefined {
-  const path = word.replace(/^\.\//, "");
-  return PROTECTED_FILES.find(
-    (file) => path === file || path.endsWith(`/${file}`),
-  );
+  return PROTECTED_NAMES.get(program(word));
+}
+
+/** Words that run the command that follows them, or lead into it in a shell script. */
+const LEAD_INS = new Set([
+  "env",
+  "command",
+  "builtin",
+  "exec",
+  "eval",
+  "time",
+  "nice",
+  "nohup",
+  "timeout",
+  "stdbuf",
+  "caffeinate",
+  "arch",
+  "doas",
+  "setsid",
+  "gtimeout",
+  "gnice",
+  "busybox",
+  "xargs",
+  "sh",
+  "bash",
+  "zsh",
+  "dash",
+  "then",
+  "do",
+  "else",
+  "elif",
+  "if",
+  "while",
+  "until",
+  "{",
+  "!",
+]);
+
+/**
+ * Where a program is actually being run in a simple command, or -1. A word
+ * that merely equals the program's name, as in a sentence passed to another
+ * command, does not count. The program counts when it is the first word,
+ * or when everything before it only leads into it: settings such as X=1,
+ * options, numbers, and words such as "env", "xargs" or "bash -c". It also
+ * counts straight after the -exec of a "find" command.
+ */
+function runsAt(list: string[], names: string[]): number {
+  for (const [index, word] of list.entries()) {
+    // A backslash before a name, as in \patch, runs the same program.
+    if (!names.includes(program(word).replaceAll("\\", ""))) {
+      continue;
+    }
+    const leadsIn = list
+      .slice(0, index)
+      .every(
+        (before) =>
+          LEAD_INS.has(program(before)) ||
+          /^[A-Za-z_][A-Za-z0-9_]*=/.test(before) ||
+          before.startsWith("-") ||
+          /^\d+[a-z]?$/.test(before),
+      );
+    const afterExec = ["-exec", "-execdir", "-ok", "-okdir"].includes(
+      list[index - 1] ?? "",
+    );
+    if (leadsIn || afterExec) {
+      return index;
+    }
+  }
+  return -1;
 }
 
 /** The first protected file that the text of a patch would change, if any. */
@@ -202,7 +278,15 @@ function pushRefusal(
     if (refspec.startsWith("+")) {
       return "a force push is on the stop list";
     }
+    if (/[*?[\]]/.test(refspec)) {
+      return "a push that names branches with a wildcard could push main, which is on the stop list";
+    }
     const target = refspec.slice(refspec.lastIndexOf(":") + 1);
+    // ":" alone, or anything ending in ":", pushes every branch that has
+    // the same name on both sides, and main is one of them.
+    if (target === "") {
+      return "a push of all matching branches would push main, which is on the stop list";
+    }
     if (PROTECTED_BRANCHES.has(target.replace(/^refs\/heads\//, ""))) {
       return "a push to main is on the stop list. Open a pull request instead";
     }
@@ -339,12 +423,12 @@ function judge(
     !list.includes("--no-bundle")
   ) {
     return deny(
-      'installers are built by the GitHub runs only. Use "npm run build:app" (decision D23)',
+      'installers are built by the GitHub runs only. Use "npm run build:local" (decisions D23 and D36)',
     );
   }
 
   // A patch can change any file, so the guard reads it first.
-  const patchProgram = programs.indexOf("patch");
+  const patchProgram = runsAt(list, ["patch", "gpatch"]);
   if (patchProgram !== -1) {
     const reason = patchRefusal(list.slice(patchProgram + 1), readPatch);
     if (reason !== null) {
@@ -364,6 +448,13 @@ function judge(
       }
     }
     if (gitCommand === "push") {
+      // An option before "push" can point git at another folder or change
+      // a setting, such as which branches a plain push sends.
+      if (at !== git + 1) {
+        return deny(
+          'the guard cannot tell what a push does when git is given options before "push"',
+        );
+      }
       const reason = pushRefusal(list.slice(at + 1), branch);
       if (reason !== null) {
         return deny(reason);

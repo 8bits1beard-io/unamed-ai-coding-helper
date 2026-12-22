@@ -11,10 +11,8 @@
       "Bash(npm run headers)",
       "Bash(npm run licenses)",
       "Bash(npm run test)",
-      "Bash(npm run test:ui)",
       "Bash(npm run build)",
-      "Bash(npm run build:app)",
-      "Bash(npm run build:ui-test)",
+      "Bash(npm run build:local)",
       "Bash(npx vitest run *)",
       "Bash(npx tsc --noEmit *)",
       "Bash(npx prettier --check *)",
@@ -92,18 +90,20 @@
     "autoAllowBashIfSandboxed": false,
     "excludedCommands": ["gh *", "git push *", "git fetch *", "git pull *"],
     "filesystem": {
-      "allowWrite": ["~/.cargo", "~/.rustup", "~/.npm"]
+      "allowWrite": ["~/.cargo", "~/.rustup", "~/.npm"],
+      "denyWrite": [
+        "./docs/SPEC.md",
+        "./docs/BUILD_PLAN.md",
+        "./LICENSE",
+        "./NOTICE",
+        "./AGENTS.md",
+        "./CLAUDE.md",
+        "./.claude/settings.json",
+        "./scripts/agent-guard.ts",
+        "./scripts/agent-guard-hook.ts"
+      ]
     },
     "network": {
-      "allowedDomains": [
-        "github.com",
-        "api.github.com",
-        "registry.npmjs.org",
-        "crates.io",
-        "index.crates.io",
-        "static.crates.io",
-        "static.rust-lang.org"
-      ],
       "allowLocalBinding": true
     }
   },
@@ -114,7 +114,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/agent-guard-hook.ts\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/agent-guard-hook.ts\" || exit 2",
+            "onFailure": "block"
           }
         ]
       }

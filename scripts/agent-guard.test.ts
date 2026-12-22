@@ -6,7 +6,13 @@
 // section 5 of docs/BUILD_PLAN.md (decision D35).
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -24,12 +30,13 @@ type Settings = {
     allowUnsandboxedCommands: boolean;
     autoAllowBashIfSandboxed: boolean;
     excludedCommands: string[];
-    filesystem: { allowWrite: string[] };
+    filesystem: { allowWrite: string[]; denyWrite: string[] };
+    network: { allowLocalBinding?: boolean; allowedDomains?: string[] };
   };
   hooks: {
     PreToolUse: {
       matcher: string;
-      hooks: { type: string; command: string }[];
+      hooks: { type: string; command: string; onFailure?: string }[];
     }[];
   };
 };
@@ -65,6 +72,22 @@ const STOP_LIST_COMMANDS = [
   "git push --receive-pack=other origin task/T0.2-01-x",
   "git push -o ci.skip origin task/T0.2-01-x",
   "git push --no-verify origin task/T0.2-01-x",
+  // Many branches at once, which can include main.
+  "git push origin :",
+  "git push origin +:",
+  "git push origin HEAD:",
+  "git push origin refs/heads/*:refs/heads/*",
+  "git push origin 'refs/heads/*:refs/heads/*'",
+  "git push origin refs/heads/*",
+  "git push origin task/*",
+  "git push origin ma?n",
+  "git push origin [m]ain",
+  "git push origin refs/heads/*:refs/remotes/x/*",
+  // A git option before "push" can change what a plain push sends.
+  "git -c push.default=matching push",
+  "git -c remote.origin.push=refs/heads/*:refs/heads/* push origin",
+  "git -C ../elsewhere push",
+  "git --git-dir=../elsewhere/.git push origin task/T0.2-01-x",
   // Force push.
   "git push --force",
   "git push -f",
@@ -130,6 +153,8 @@ const CYCLE_COMMANDS = [
   "npm run test:ui",
   "npm run build:app",
   "npm run build:ui-test",
+  "npm run build:local",
+  "cargo build --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol",
   "npx tauri build --debug --no-bundle",
   "npm ci",
   "git status --short",
@@ -233,6 +258,67 @@ test("lets a shell command read a protected file", () => {
   }
 });
 
+/** The folder of a protected file and its name alone, for those in a folder. */
+const IN_FOLDERS = PROTECTED.filter((file) => file.includes("/")).map(
+  (file) => ({
+    file,
+    folder: file.slice(0, file.lastIndexOf("/")),
+    name: file.slice(file.lastIndexOf("/") + 1),
+  }),
+);
+
+test("refuses a write to a protected file named without its folder", () => {
+  expect(IN_FOLDERS).toHaveLength(5);
+
+  for (const { file, folder, name } of IN_FOLDERS) {
+    for (const command of [
+      `cd ${folder} && rm ${name}`,
+      `cd ${folder} && cp other.txt ${name}`,
+      `cd ${folder} && sed -i '' s/a/b/ ${name}`,
+      `cd ${folder} && echo text > ${name}`,
+      `cd ${folder}; echo text >>${name}`,
+      `cd ${folder} && git rm ${name}`,
+      `cd ${folder} && mv other.txt ./${name}`,
+      `(cd ${folder} && cat other.txt | tee ${name})`,
+      `pushd ${folder} && truncate -s 0 ${name}`,
+      `git -C ${folder} rm ${name}`,
+      `git -C ${folder} mv ${name} elsewhere.txt`,
+    ]) {
+      expect(refusal(command, "task/x"), command).toContain(file);
+    }
+  }
+});
+
+test("refuses a patch that names a protected file without its folder", () => {
+  for (const { file, folder, name } of IN_FOLDERS) {
+    const read = (path: string) =>
+      path === "fix.patch" ? patchFor(name) : undefined;
+
+    for (const command of [
+      `git apply --directory=${folder} fix.patch`,
+      `git -C ${folder} apply fix.patch`,
+      `git -C ${folder} am fix.patch`,
+      `cd ${folder} && git apply fix.patch`,
+      `cd ${folder} && patch -p1 -i fix.patch`,
+      `patch --directory=${folder} -p1 -i fix.patch`,
+    ]) {
+      expect(refusal(command, "task/x", read), command).toContain(file);
+    }
+  }
+});
+
+test("still lets a protected file be read after changing folder", () => {
+  for (const { folder, name } of IN_FOLDERS) {
+    for (const command of [
+      `cd ${folder} && cat ${name}`,
+      `git -C ${folder} log --oneline -- ${name}`,
+      `git -C ${folder} diff main -- ${name}`,
+    ]) {
+      expect(refusal(command, "task/x"), command).toBeNull();
+    }
+  }
+});
+
 /** A patch as "git diff" writes it, changing one file. */
 function patchFor(file: string): string {
   return [
@@ -315,6 +401,97 @@ test("refuses a patch it cannot read", () => {
   ).not.toBeNull();
 });
 
+/**
+ * Every way the guard knows of running the patch program. Each must be
+ * read as a patch command: refused when the patch changes a protected
+ * file, and refused when the patch cannot be read.
+ */
+const REAL_PATCH_COMMANDS = [
+  "patch -p1 -i fix.patch",
+  "patch -p1 < fix.patch",
+  "patch -p1 <fix.patch",
+  "patch --input=fix.patch",
+  "gpatch -p1 -i fix.patch",
+  "/usr/bin/patch -p1 -i fix.patch",
+  "\\patch -p1 -i fix.patch",
+  "'patch' -p1 -i fix.patch",
+  '"patch" -p1 -i fix.patch',
+  "command patch -p1 -i fix.patch",
+  "builtin command patch -p1 -i fix.patch",
+  "exec patch -p1 -i fix.patch",
+  "env patch -p1 -i fix.patch",
+  "env LC_ALL=C patch -p1 -i fix.patch",
+  "LC_ALL=C patch -p1 -i fix.patch",
+  "time patch -p1 -i fix.patch",
+  "time -p patch -p1 -i fix.patch",
+  "nice -n 5 patch -p1 -i fix.patch",
+  "nohup patch -p1 -i fix.patch",
+  "timeout 10 patch -p1 -i fix.patch",
+  "timeout 10s patch -p1 -i fix.patch",
+  "arch -arm64 patch -p1 -i fix.patch",
+  "xargs patch -p1 -i fix.patch",
+  "xargs -n 1 patch -p1 -i fix.patch",
+  "echo x | xargs patch -p1 -i fix.patch",
+  "bash -c 'patch -p1 -i fix.patch'",
+  'sh -c "patch -p1 -i fix.patch"',
+  "zsh -c 'cd src && patch -p1 -i fix.patch'",
+  "eval patch -p1 -i fix.patch",
+  "eval 'patch -p1 -i fix.patch'",
+  "find . -name x -exec patch -p1 -i fix.patch {} +",
+  "if true; then patch -p1 -i fix.patch; fi",
+  "for f in a b; do patch -p1 -i fix.patch; done",
+  "while true; do patch -p1 -i fix.patch; done",
+  "true && patch -p1 -i fix.patch",
+  "false || patch -p1 -i fix.patch",
+  "npm run check; patch -p1 -i fix.patch",
+  "cat other.txt | patch -p1 -i fix.patch",
+  "echo $(patch -p1 -i fix.patch)",
+  "echo `patch -p1 -i fix.patch`",
+  "(patch -p1 -i fix.patch)",
+  "{ patch -p1 -i fix.patch; }",
+  "! patch -p1 -i fix.patch",
+  "git commit -m 'a message'\npatch -p1 -i fix.patch",
+  "git commit -m 'a message' && patch -p1 -i fix.patch",
+];
+
+/** Commands that only mention the word, and run no patch program. */
+const PATCH_MENTIONS = [
+  "git commit -m 'T0.1-12a: read a patch before it may be applied'",
+  "git commit -m 'T0.1-12a: one line\n\nThe guard reads a patch before one may be applied.'",
+  "git commit -m 'apply the patch fix.patch by hand'",
+  "gh pr create --title 'Guard' --body 'Joshua applies the patch himself'",
+  "grep -rn patch scripts",
+  "git log --oneline --grep patch",
+  "echo the patch is ready",
+  "ls patch",
+  "cat notes/patch",
+];
+
+test("still reads every real patch command after the narrowing", () => {
+  const harmful = (path: string) =>
+    path === "fix.patch" ? patchFor("AGENTS.md") : undefined;
+
+  for (const command of REAL_PATCH_COMMANDS) {
+    // Refused for what the patch changes.
+    expect(refusal(command, "task/x", harmful), command).toContain("AGENTS.md");
+    // Refused when the patch cannot be read.
+    expect(
+      refusal(command, "task/x", () => undefined),
+      command,
+    ).toContain("cannot");
+  }
+});
+
+test("does not take the word patch in a message for the patch program", () => {
+  // The reader finds nothing, so a command read as a patch would be refused.
+  for (const command of PATCH_MENTIONS) {
+    expect(
+      refusal(command, "task/x", () => undefined),
+      command,
+    ).toBeNull();
+  }
+});
+
 test("refuses any push from main that does not name what it pushes", () => {
   expect(refusal("git push", "main")).not.toBeNull();
   expect(refusal("git push origin", "main")).not.toBeNull();
@@ -342,12 +519,45 @@ test("the settings run the guard before every shell command", () => {
   );
 
   expect(bash).toHaveLength(1);
+  // If the guard cannot start, crashes or runs out of time, the command is
+  // refused: by "onFailure" in Claude Code 2.1.295 or later, and by the
+  // exit code 2 in any version when the script fails.
   expect(bash[0].hooks).toEqual([
     {
       type: "command",
-      command: 'node "$CLAUDE_PROJECT_DIR/scripts/agent-guard-hook.ts"',
+      command:
+        'node "$CLAUDE_PROJECT_DIR/scripts/agent-guard-hook.ts" || exit 2',
+      onFailure: "block",
     },
   ]);
+});
+
+test("the hook command refuses when the guard script is missing or broken", () => {
+  const command = settings.hooks.PreToolUse[0].hooks[0].command;
+  const run = (projectFolder: string) =>
+    spawnSync("sh", ["-c", command], {
+      input: JSON.stringify({ tool_input: { command: "npm run check" } }),
+      encoding: "utf8",
+      env: { ...process.env, CLAUDE_PROJECT_DIR: projectFolder },
+    }).status;
+
+  // The real guard lets an ordinary command pass.
+  expect(run(process.cwd())).toBe(0);
+
+  const folder = mkdtempSync(join(tmpdir(), "guard-test-"));
+  try {
+    // No script at all.
+    expect(run(folder)).toBe(2);
+    // A script that crashes.
+    mkdirSync(join(folder, "scripts"));
+    writeFileSync(
+      join(folder, "scripts", "agent-guard-hook.ts"),
+      "throw new Error('broken');\n",
+    );
+    expect(run(folder)).toBe(2);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });
 
 test("the settings hold every required block rule", () => {
@@ -400,12 +610,31 @@ test("the settings confine shell commands to the repository folder", () => {
     "~/.npm",
   ]);
 
+  // Inside the repository, the protected files may not be written either.
+  expect(sandbox.filesystem.denyWrite).toEqual(
+    PROTECTED.map((file) => `./${file}`),
+  );
+
   // Commands that run outside the sandbox. Each still passes the guard.
   for (const pattern of sandbox.excludedCommands) {
-    expect(pattern).toMatch(
-      /^(gh|git push|git fetch|git pull|npm run test:ui)( \*)?$/,
-    );
+    expect(pattern).toMatch(/^(gh|git push|git fetch|git pull)( \*)?$/);
   }
+
+  // The list of allowed network addresses is in the owner's own settings,
+  // where it is enforced. A list here would have no effect (decision D36).
+  expect(sandbox.network).toEqual({ allowLocalBinding: true });
+});
+
+test("commands that only the GitHub runs may use are not on the allow list", () => {
+  const allow = settings.permissions.allow;
+
+  // They need a window or the Tauri build tool, which the sandbox stops.
+  expect(allow).not.toContain("Bash(npm run test:ui)");
+  expect(allow).not.toContain("Bash(npm run build:ui-test)");
+  expect(allow).not.toContain("Bash(npm run build:app)");
+  expect(allow.filter((rule) => /tauri build|wdio/.test(rule))).toEqual([]);
+  // The local build check runs inside the sandbox.
+  expect(allow).toContain("Bash(npm run build:local)");
 });
 
 test("no allow rule matches a stop list action", () => {
