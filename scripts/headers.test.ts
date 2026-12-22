@@ -118,6 +118,16 @@ test("exempts a file that cannot hold a comment only by its exact path", () => {
   expect(classify("src-tauri/icons/new.png").kind).toBe("undecided");
 });
 
+test("exempts a saved change that waits for the owner only by its exact path", () => {
+  expect(classify("docs/pending/guard-push-names.diff").kind).toBe("exempt");
+  expect(classify("docs/pending/guard-push-names-tests.diff").kind).toBe(
+    "exempt",
+  );
+
+  expect(classify("docs/pending/another.diff").kind).toBe("undecided");
+  expect(classify("guard-push-names.diff").kind).toBe("undecided");
+});
+
 test("treats Markdown documents as documents, not source files", () => {
   expect(classify("docs/SPEC.md").kind).toBe("exempt");
   expect(classify("README.md").kind).toBe("exempt");
