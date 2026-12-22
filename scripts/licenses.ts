@@ -38,7 +38,33 @@ export const ALLOWED_IN_APP: readonly string[] = [
  */
 export const ALLOWED_FOR_TOOLS_ONLY: readonly string[] = [
   "BlueOak-1.0.0",
+  "CC-BY-3.0",
   "CC-BY-4.0",
+  "CC0-1.0",
+  "PSF-2.0",
+];
+
+/**
+ * Packages that state no license in their package data and are allowed all
+ * the same, each for one exact version and as a build tool only. Another
+ * version fails the check again, so that someone looks at it. Each entry
+ * needs the owner's approval, recorded in docs/DECISIONS.md.
+ */
+export const EXCEPTIONS: readonly {
+  source: "npm" | "cargo";
+  name: string;
+  version: string;
+  reason: string;
+}[] = [
+  {
+    source: "npm",
+    name: "css-value",
+    version: "0.0.1",
+    reason:
+      "Its package.json has no license field. Its Readme.md ends with the " +
+      "full text of the MIT license. WebdriverIO, the UI test tool, needs it. " +
+      "Approved by Joshua on 2026-12-21 (decision D32).",
+  },
 ];
 
 const ALLOWED_FOR_TOOLS: readonly string[] = [
@@ -143,7 +169,18 @@ export function findProblems(dependencies: Dependency[]): string[] {
   for (const { shipped, source, name, version, license } of dependencies) {
     const label = `${source} ${name} ${version}`;
     if (typeof license !== "string" || license.trim() === "") {
-      problems.push(`${label}: states no license that can be read`);
+      const excepted =
+        !shipped &&
+        license === undefined &&
+        EXCEPTIONS.some(
+          (exception) =>
+            exception.source === source &&
+            exception.name === name &&
+            exception.version === version,
+        );
+      if (!excepted) {
+        problems.push(`${label}: states no license that can be read`);
+      }
     } else if (!isAllowed(license, ALLOWED_FOR_TOOLS)) {
       problems.push(
         `${label}: license "${license}" is not on the allowed list`,

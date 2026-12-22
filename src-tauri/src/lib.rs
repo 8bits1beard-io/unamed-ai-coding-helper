@@ -4,6 +4,11 @@
 
 use tauri::Manager;
 
+// The test driver lets another program control the app, so it must never be
+// in a build that users install.
+#[cfg(all(feature = "ui-test", not(debug_assertions)))]
+compile_error!("the `ui-test` feature is for debug builds only");
+
 /// The label of the app's one window, as declared in tauri.conf.json.
 const MAIN_WINDOW_LABEL: &str = "main";
 
@@ -14,7 +19,15 @@ fn window_title(config: &tauri::Config) -> Option<&str> {
 
 /// Starts the app and opens its window.
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // The UI tests control the app through this driver. It listens on a
+    // local port, so it is built in only when asked for (see `ui-test` in
+    // Cargo.toml), and it starts only when the test runner names a port.
+    #[cfg(feature = "ui-test")]
+    let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
+
+    builder
         .setup(|app| {
             // The product name is defined once, as `productName` in tauri.conf.json.
             // The window title is read from it here, so the name is never repeated.

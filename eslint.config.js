@@ -9,7 +9,13 @@ import tseslint from "typescript-eslint";
 export default tseslint.config(
   {
     // Build output and files written by tools are not linted.
-    ignores: ["dist/", "node_modules/", "src-tauri/target/", "src-tauri/gen/"],
+    ignores: [
+      "dist/",
+      "node_modules/",
+      "src-tauri/target/",
+      "src-tauri/gen/",
+      "ui-tests/screenshots/",
+    ],
   },
   js.configs.recommended,
   tseslint.configs.strict,

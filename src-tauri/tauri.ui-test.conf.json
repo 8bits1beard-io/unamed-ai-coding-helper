@@ -1,0 +1,15 @@
+{
+  "app": {
+    "withGlobalTauri": true,
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "ui-test",
+          "description": "Lets the UI tests read the window's title. Used only in the build made for the UI tests.",
+          "windows": ["main"],
+          "permissions": ["core:window:allow-title"]
+        }
+      ]
+    }
+  }
+}
