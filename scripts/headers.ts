@@ -55,6 +55,9 @@ const SOURCE_NAMES: Record<string, Style> = {
  * rewritten by a tool, or is a legal text.
  */
 const EXEMPT_PATHS: Record<string, string> = {
+  ".claude/settings.json": "JSON cannot hold a comment",
+  "docs/pending/guard-push-names.diff": "a saved change, kept as written",
+  "docs/pending/guard-push-names-tests.diff": "a saved change, kept as written",
   "package.json": "JSON cannot hold a comment",
   "package-lock.json": "written by npm",
   "tsconfig.json": "JSON cannot hold a comment",

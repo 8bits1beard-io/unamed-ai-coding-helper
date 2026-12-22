@@ -153,7 +153,18 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - That test passes.
   - Joshua reads the settings and approves them on the pull request before the merge. This task does not merge without his approval.
   - Shown once: with the settings active, an attempt to push to `main` is refused.
-- Status: open
+- Status: written and tested (decision D35). Joshua approved the settings on 2026-12-22, with T0.1-12a to follow before T0.1-13.
+
+### T0.1-12a Hardening of the guard and the settings
+
+- Serves: build plan section 7 and section 5, as T0.1-12. Asked for by Joshua on 2026-12-22. Done inside pull request 14, because its fix for a Codex finding was needed before that pull request could merge.
+- Work: the guard fails closed; protected files are refused when named without their folder; the sandbox denies writes to the nine protected files; a push with a wildcard, of all matching branches, or with a git option before `push` is refused; the word "patch" in a message is no longer taken for the patch program; the UI test and the Tauri build are for the GitHub runs only, and `npm run build:local` is the local build check; the network list moves to Joshua's own settings. Joshua applied the changes to the guard and the settings himself.
+- Tests written first: tests for each point above, which failed until the patch was applied.
+- Checks:
+  - Those tests pass.
+  - Shown once: inside the sandbox, a script that tries to write to `AGENTS.md` is refused.
+  - Shown once: the hook command ends with exit code 2 when the guard file does not exist.
+- Status: done (decision D36).
 
 ### T0.1-13 Trivial pull request through the whole cycle, then tag
 

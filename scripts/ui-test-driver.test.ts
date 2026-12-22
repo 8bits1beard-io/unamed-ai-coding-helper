@@ -91,7 +91,8 @@ test("only the UI test command uses the UI test settings", () => {
   const users = Object.entries(scripts)
     .filter(
       ([, command]) =>
-        command.includes("--features") ||
+        /--features[= ]\S*ui-test/.test(command) ||
+        command.includes("--all-features") ||
         command.includes("tauri.ui-test.conf.json"),
     )
     .map(([name]) => name);
@@ -99,4 +100,23 @@ test("only the UI test command uses the UI test settings", () => {
   expect(users).toEqual(["build:ui-test"]);
   expect(scripts["build:ui-test"]).toContain("--debug");
   expect(scripts["build:ui-test"]).toContain("--no-bundle");
+
+  // Any other command that switches on a feature must name exactly which,
+  // and it may only be the one that puts the interface into the app.
+  const features = Object.entries(scripts)
+    .filter(([name]) => name !== "build:ui-test")
+    .flatMap(([, command]) => command.match(/--features[= ]\S+/g) ?? []);
+
+  expect(features).toEqual(["--features tauri/custom-protocol"]);
+});
+
+test("the local build check builds the interface and then the app, without the Tauri tool", () => {
+  const scripts: Record<string, string> = JSON.parse(
+    readFileSync("package.json", "utf8"),
+  ).scripts;
+
+  // The Tauri tool watches files, which the sandbox refuses (decision D36).
+  expect(scripts["build:local"]).toBe(
+    "npm run build && cargo build --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol",
+  );
 });

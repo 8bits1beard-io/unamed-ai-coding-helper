@@ -10,6 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:app": "tauri build --debug --no-bundle",
+    "build:local": "npm run build && cargo build --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol",
     "build:ui-test": "tauri build --debug --no-bundle --features ui-test --config src-tauri/tauri.ui-test.conf.json",
     "format": "prettier --check . && cargo fmt --manifest-path src-tauri/Cargo.toml --check",
     "format:fix": "prettier --write . && cargo fmt --manifest-path src-tauri/Cargo.toml",

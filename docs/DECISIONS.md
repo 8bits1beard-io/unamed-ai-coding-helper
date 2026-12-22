@@ -283,3 +283,53 @@ Made during task T0.1-11. This carries out D22 and D23.
 - The installers are release builds with no test feature. They are not signed. macOS and Windows will warn about them until signing is set up in stage 0.11.
 - No command in `package.json` can build an installer, and a test fails if one is added. The only place that asks Tauri for an installer is the workflow.
 - The installer jobs are not required by branch protection. They are slow, and a pull request that breaks the installer still shows a failed job. Joshua can require them if he wants; the names will not change.
+
+## D35. Claude Code settings for unattended work (2026-12-22)
+
+Made during task T0.1-12. Joshua must approve these settings on the pull request before it merges.
+
+- The settings are in `.claude/settings.json`, which every Claude Code session in this repository loads. They have three parts: commands that may run without asking, things that are blocked, and a guard that reads every shell command before it runs.
+- Nine files are protected, meaning an agent may not change them by any route: `docs/SPEC.md`, `docs/BUILD_PLAN.md`, `LICENSE`, `NOTICE`, `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json`, `scripts/agent-guard.ts` and `scripts/agent-guard-hook.ts`. The first four are the documents that define the work. The next two are the rules agents follow. The last three are what holds agents to the rules, so an agent cannot loosen them. A change to any of them is made by Joshua, or written by an agent as a patch that Joshua reads and applies himself.
+- Blocked by Claude Code's own rules: editing any of the nine protected files with the file tools; the plain forms of a push to `main`, a forced push, a change to repository settings, a merge with the administrator option, and administrator commands. The mode that skips all permission checks is switched off.
+- The guard is `scripts/agent-guard.ts`, run by `scripts/agent-guard-hook.ts`. Claude Code's block rules for shell commands match only the plain form of a command and its documentation says so: an option in another place gets past them. The guard reads the words of the command instead. It refuses:
+  - a push that names `main`, a push of everything, a forced push in any spelling, a push from `main` that does not say what it pushes, and a push with any option the guard does not know, because such an option could change what the push means;
+  - `gh` commands that change repository settings, secrets, variables or rules, that switch a workflow on or off, or that read or change the GitHub sign-in;
+  - a GitHub request through `gh api` that changes anything other than a comment on a pull request or issue;
+  - a merge with the administrator option;
+  - shell commands that change or remove a protected file;
+  - a patch that changes a protected file, and any patch the guard cannot read, such as one that arrives through a pipe;
+  - a Tauri build that would make an installer (D23);
+  - administrator commands.
+- The guard also approves three kinds of command outright, when the command is a single plain command it has read in full: a push it has not refused, a pull request merge without the administrator option, and a `gh api` request it has not refused. These cannot be written as allow rules, because an allow rule loose enough to cover them would also cover stop list actions.
+- If the guard cannot read its input it refuses the command.
+- The sandbox for shell commands is on, as Joshua decided on 2026-12-22. Outside the repository folder a shell command may write only to a temporary folder and to the build tools' own folders, `~/.cargo`, `~/.rustup` and `~/.npm`. A command the sandbox stops may not be tried again outside it, and if the sandbox cannot start, commands do not run. `gh` and the git commands that talk to GitHub run outside the sandbox, as Claude Code's documentation advises on macOS; they still pass through the guard. The settings took effect in the running session without a restart.
+- Limits, stated plainly:
+  - The guard is a seat belt, not a wall. A command written to hide what it does, for example one that builds its text at run time, can get past it. Branch protection on GitHub is what actually stops a push to `main` or a merge with failing checks.
+  - The guard reads the whole command line, so it also refuses a harmless command that only mentions a refused one, such as text written to a file by a shell command. The file tools are not affected.
+  - The sandbox covers shell commands only. Claude Code's file tools are not inside it.
+  - Tried under the sandbox on 2026-12-22: `npm run check` passes. `npm run build:app` and `npm run test:ui` fail, because the sandbox refuses the file watching that the Tauri build tool starts, and an app with a window does not start inside it. Until the settings change, those two commands work only when Joshua runs them. What to allow is listed for him in `docs/PROGRESS.md`.
+  - The list of allowed network addresses is not a hard limit in every mode. In the mode this session ran in, a request to an address not on the list went through. Claude Code's documentation says the list is enforced without exception only in the mode that refuses anything not allowed, or by a setting that a repository cannot set and only the user's own settings can.
+  - The allow list applies only after the folder is trusted in Claude Code. The block rules and the guard apply at once.
+- The settings do not choose a permission mode. An unattended run should be started in the mode that refuses anything not allowed, rather than asking.
+
+## D36. What runs on this machine, where the network list lives, and a tighter guard (2026-12-22)
+
+Decided by Joshua on 2026-12-22, after the sandbox was tried. It changes parts of D35.
+
+- **Every build and test command stays inside the sandbox.** None is added to the list of commands that run outside it.
+- **The UI test runs only in the GitHub runs**, like installers (D23). `npm run test:ui` and `npm run build:ui-test` are off the allow list. The app opens a window, and a program with a window does not start inside the sandbox.
+- **The local build check is `npm run build:local`.** It builds the interface and then runs `cargo build` directly, with the feature that puts the interface into the app. It works inside the sandbox. `npm run build:app` uses the Tauri command line tool, which watches files, and the sandbox refuses that, so it too is for the GitHub runs only and is off the allow list. The GitHub runs are unchanged: they still build with the Tauri tool and run the UI test on both systems.
+- **The list of allowed network addresses lives in Joshua's own Claude Code settings** (`~/.claude/settings.json`), not in the repository. Why: the list is a hard limit only with `sandbox.network.strictAllowlist`, and Claude Code accepts that setting only from the user's own settings. Once it is on, Claude Code ignores any list in a repository's settings; this was seen, not only read: with the strict setting on and the list only in the repository, all seven addresses were refused. With the seven in Joshua's settings, they pass and an address off the list is refused. The seven are `github.com`, `api.github.com`, `registry.npmjs.org`, `crates.io`, `index.crates.io`, `static.crates.io` and `static.rust-lang.org`. The repository's settings no longer carry a list. Anyone else who works here with an agent needs the strict setting and the list in their own settings.
+- **The guard fails closed.** Claude Code's documentation says a guard that crashes, is missing or runs out of time does not stop the command unless the settings say so. The settings now say so in two ways: `onFailure` set to `block`, which needs Claude Code 2.1.295 or later (2.1.352 is installed), and a command that ends with exit code 2 whenever the script fails, which works in any version.
+- **The sandbox also refuses writes to the nine protected files.** Claude Code already applies the block rules for editing to commands in the sandbox: on 2026-12-22 the system reported all nine as not writable from a sandboxed command, and ordinary files as writable. The settings now also name the nine under `sandbox.filesystem.denyWrite`, so the protection does not rest on that link alone.
+- **The guard is tighter in four places.**
+  - A protected file is known by its name alone, without its folder, so `cd docs` followed by a change to `SPEC.md` is refused, and so is the same through `git -C` or a patch applied with a folder option. Any file with one of those nine names, anywhere, is treated as protected. That refuses a little too much, which is the safe side.
+  - A push is refused if a name in it holds a wildcard, or ends in a colon, which means every branch with the same name on both sides. Codex found this gap on pull request 14.
+  - A push is refused if git is given any option before the word `push`, because such an option can change which branches a plain push sends.
+  - The word "patch" counts as the patch program only where a program can run: as the first word of a command, or after words that only lead into a command, such as `env`, `xargs` or `bash -c`. Before this, a commit message that used the word was refused.
+- **Guard findings that something stronger already covers are answered, not fixed at once** (Joshua, 2026-12-22). When Codex finds a gap in the guard that branch protection on GitHub or the sandbox already closes, the agent answers the finding with that reason, lists it under "Needs Joshua's review" in `docs/PROGRESS.md`, and saves the fix as a file in `docs/pending/`. Joshua applies the saved fixes together, the next time he changes protected files. The first is `docs/pending/guard-push-names.diff`, with its tests beside it: Codex's third review found that `HEAD:heads/main`, a short form git reads as `main`, is not refused. The fix turns the check around, so that a push may go only to `origin` and name only a task branch, a version tag or `HEAD`.
+- Limits, stated plainly:
+  - Until that fix is applied, the guard does not refuse a push that names `main` by a short or roundabout form. Branch protection refuses the push itself.
+  - The narrowing for "patch" works from a list of lead-in words. A wrapper program that is not on the list would hide the patch program from the guard. The sandbox's refusal of writes to the protected files does not depend on the guard.
+  - A push can still be redirected by a git setting stored in the repository beforehand. Branch protection on GitHub remains the wall.
+  - `onFailure` could not be tried live, because that would mean breaking the guard on purpose. The exit code route is covered by a test.
