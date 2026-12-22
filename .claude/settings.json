@@ -57,6 +57,8 @@
       "Edit(/docs/BUILD_PLAN.md)",
       "Edit(/LICENSE)",
       "Edit(/NOTICE)",
+      "Edit(/AGENTS.md)",
+      "Edit(/CLAUDE.md)",
       "Edit(/.claude/settings.json)",
       "Edit(/scripts/agent-guard.ts)",
       "Edit(/scripts/agent-guard-hook.ts)",
@@ -82,6 +84,28 @@
       "Bash(gh pr merge --admin*)",
       "Bash(sudo *)"
     ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "autoAllowBashIfSandboxed": false,
+    "excludedCommands": ["gh *", "git push *", "git fetch *", "git pull *"],
+    "filesystem": {
+      "allowWrite": ["~/.cargo", "~/.rustup", "~/.npm"]
+    },
+    "network": {
+      "allowedDomains": [
+        "github.com",
+        "api.github.com",
+        "registry.npmjs.org",
+        "crates.io",
+        "index.crates.io",
+        "static.crates.io",
+        "static.rust-lang.org"
+      ],
+      "allowLocalBinding": true
+    }
   },
   "hooks": {
     "PreToolUse": [

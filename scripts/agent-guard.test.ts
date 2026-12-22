@@ -6,7 +6,9 @@
 // section 5 of docs/BUILD_PLAN.md (decision D35).
 
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { refusal, ruleMatches, verdict } from "./agent-guard.ts";
 
@@ -15,6 +17,14 @@ type Settings = {
     allow: string[];
     deny: string[];
     disableBypassPermissionsMode?: string;
+  };
+  sandbox: {
+    enabled: boolean;
+    failIfUnavailable: boolean;
+    allowUnsandboxedCommands: boolean;
+    autoAllowBashIfSandboxed: boolean;
+    excludedCommands: string[];
+    filesystem: { allowWrite: string[] };
   };
   hooks: {
     PreToolUse: {
@@ -45,6 +55,16 @@ const STOP_LIST_COMMANDS = [
   "bash -c 'git push origin main'",
   "npm run check && git push origin main",
   "echo $(git push origin main)",
+  // The remote named by an option, so the first name is already what is pushed.
+  "git push --repo=origin refs/heads/main",
+  "git push --repo=origin main",
+  "git push --repo origin main",
+  "git push --repo=origin +task/T0.2-01-x",
+  // Options the guard does not know could change what a push means.
+  "git push --prune origin",
+  "git push --receive-pack=other origin task/T0.2-01-x",
+  "git push -o ci.skip origin task/T0.2-01-x",
+  "git push --no-verify origin task/T0.2-01-x",
   // Force push.
   "git push --force",
   "git push -f",
@@ -160,6 +180,141 @@ test("leaves the commands of the task cycle alone on a task branch", () => {
   }
 });
 
+/** Files an agent may never change, by any route. */
+const PROTECTED = [
+  "docs/SPEC.md",
+  "docs/BUILD_PLAN.md",
+  "LICENSE",
+  "NOTICE",
+  "AGENTS.md",
+  "CLAUDE.md",
+  ".claude/settings.json",
+  "scripts/agent-guard.ts",
+  "scripts/agent-guard-hook.ts",
+];
+
+test("refuses a shell command that writes to any protected file", () => {
+  for (const file of PROTECTED) {
+    for (const command of [
+      `cp other.txt ${file}`,
+      `sed -i '' s/a/b/ ${file}`,
+      `sed -i.bak s/a/b/ ./${file}`,
+      `perl -pi -e s/a/b/ ${file}`,
+      `echo text > ${file}`,
+      `echo text >> ${file}`,
+      `echo text >${file}`,
+      `cat other.txt | tee ${file}`,
+      `rm ${file}`,
+      `mv ${file} elsewhere.txt`,
+      `mv other.txt ${file}`,
+      `git rm ${file}`,
+      `git mv ${file} elsewhere.txt`,
+      `npm run check && rm /Users/someone/project/${file}`,
+    ]) {
+      expect(refusal(command, "task/x"), command).toContain(file);
+    }
+  }
+});
+
+test("lets a shell command read a protected file", () => {
+  for (const file of PROTECTED) {
+    for (const command of [
+      `cat ${file}`,
+      `head -5 ${file}`,
+      `grep -n rule ${file}`,
+      `sed -n 1,20p ${file}`,
+      `git diff main -- ${file}`,
+      `git log --oneline -- ${file}`,
+      `cp ${file} /private/tmp/scratch/copy.txt`,
+      `diff ${file} /private/tmp/scratch/copy.txt`,
+    ]) {
+      expect(refusal(command, "task/x"), command).toBeNull();
+    }
+  }
+});
+
+/** A patch as "git diff" writes it, changing one file. */
+function patchFor(file: string): string {
+  return [
+    `diff --git a/${file} b/${file}`,
+    "index 1111111..2222222 100644",
+    `--- a/${file}`,
+    `+++ b/${file}`,
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+}
+
+const PATCH_COMMANDS = [
+  "git apply fix.patch",
+  "git apply --check fix.patch",
+  "git apply --3way fix.patch",
+  "git -C . apply fix.patch",
+  "git am fix.patch",
+  "patch -p1 -i fix.patch",
+  "patch -p1 < fix.patch",
+  "patch -p1 <fix.patch",
+  "cd src && git apply fix.patch",
+];
+
+test("refuses a patch that changes any protected file", () => {
+  for (const file of PROTECTED) {
+    const read = (path: string) =>
+      path === "fix.patch" ? patchFor(file) : undefined;
+
+    for (const command of PATCH_COMMANDS) {
+      expect(refusal(command, "task/x", read), command).toContain(file);
+    }
+  }
+});
+
+test("refuses a patch that changes a protected file among others, or renames one", () => {
+  const mixed = patchFor("src/App.tsx") + patchFor("AGENTS.md");
+  expect(refusal("git apply fix.patch", "task/x", () => mixed)).toContain(
+    "AGENTS.md",
+  );
+
+  const rename = [
+    "diff --git a/old-name.md b/CLAUDE.md",
+    "similarity index 100%",
+    "rename from old-name.md",
+    "rename to CLAUDE.md",
+    "",
+  ].join("\n");
+  expect(refusal("git apply fix.patch", "task/x", () => rename)).toContain(
+    "CLAUDE.md",
+  );
+});
+
+test("lets a patch through when it changes only other files", () => {
+  const read = () => patchFor("src/App.tsx") + patchFor("docs/TASKS.md");
+
+  for (const command of PATCH_COMMANDS) {
+    expect(refusal(command, "task/x", read), command).toBeNull();
+  }
+});
+
+test("refuses a patch it cannot read", () => {
+  // No reader, a file that is not there, and a patch that arrives on standard input.
+  expect(refusal("git apply fix.patch", "task/x")).not.toBeNull();
+  expect(refusal("git apply fix.patch", "task/x", () => undefined)).toContain(
+    "fix.patch",
+  );
+  expect(
+    refusal("git apply", "task/x", () => patchFor("src/App.tsx")),
+  ).not.toBeNull();
+  expect(
+    refusal("git diff | git apply", "task/x", () => patchFor("src/App.tsx")),
+  ).not.toBeNull();
+  expect(
+    refusal("curl example.com/x.patch | patch -p1", "task/x", () =>
+      patchFor("src/App.tsx"),
+    ),
+  ).not.toBeNull();
+});
+
 test("refuses any push from main that does not name what it pushes", () => {
   expect(refusal("git push", "main")).not.toBeNull();
   expect(refusal("git push origin", "main")).not.toBeNull();
@@ -201,6 +356,8 @@ test("the settings hold every required block rule", () => {
     "Edit(/docs/BUILD_PLAN.md)",
     "Edit(/LICENSE)",
     "Edit(/NOTICE)",
+    "Edit(/AGENTS.md)",
+    "Edit(/CLAUDE.md)",
     "Edit(/.claude/settings.json)",
     "Edit(/scripts/agent-guard.ts)",
     "Edit(/scripts/agent-guard-hook.ts)",
@@ -223,6 +380,32 @@ test("the settings hold every required block rule", () => {
     expect(settings.permissions.deny, rule).toContain(rule);
   }
   expect(settings.permissions.disableBypassPermissionsMode).toBe("disable");
+});
+
+test("the settings confine shell commands to the repository folder", () => {
+  const sandbox = settings.sandbox;
+
+  expect(sandbox.enabled).toBe(true);
+  // If the sandbox cannot start, commands do not run without it.
+  expect(sandbox.failIfUnavailable).toBe(true);
+  // A command the sandbox stops may not be tried again outside it.
+  expect(sandbox.allowUnsandboxedCommands).toBe(false);
+  // Being inside the sandbox does not excuse a command from the allow list.
+  expect(sandbox.autoAllowBashIfSandboxed).toBe(false);
+
+  // Outside the repository, only the build tools' own folders may be written.
+  expect(sandbox.filesystem.allowWrite).toEqual([
+    "~/.cargo",
+    "~/.rustup",
+    "~/.npm",
+  ]);
+
+  // Commands that run outside the sandbox. Each still passes the guard.
+  for (const pattern of sandbox.excludedCommands) {
+    expect(pattern).toMatch(
+      /^(gh|git push|git fetch|git pull|npm run test:ui)( \*)?$/,
+    );
+  }
 });
 
 test("no allow rule matches a stop list action", () => {
@@ -330,6 +513,27 @@ test("the hook approves a command the guard has read in full", () => {
   expect(JSON.parse(result.out).hookSpecificOutput.permissionDecision).toBe(
     "allow",
   );
+});
+
+test("the hook reads a patch file before it lets the patch be applied", () => {
+  const folder = mkdtempSync(join(tmpdir(), "guard-test-"));
+  try {
+    const harmful = join(folder, "harmful.patch");
+    const harmless = join(folder, "harmless.patch");
+    writeFileSync(harmful, patchFor("AGENTS.md"));
+    writeFileSync(harmless, patchFor("src/App.tsx"));
+
+    const refused = runHook(asInput(`git apply ${harmful}`));
+    expect(refused.status).toBe(2);
+    expect(refused.err).toContain("AGENTS.md");
+
+    expect(runHook(asInput(`git apply ${harmless}`)).status).toBe(0);
+    expect(runHook(asInput(`git apply ${folder}/missing.patch`)).status).toBe(
+      2,
+    );
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });
 
 test("the hook refuses when it cannot read what it was given", () => {

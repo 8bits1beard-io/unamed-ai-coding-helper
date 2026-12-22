@@ -8,14 +8,29 @@
 // lets a command through unread.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import process from "node:process";
 import { verdict } from "./agent-guard.ts";
+
+/** A patch larger than this is not read, and so is refused. */
+const LARGEST_PATCH = 20_000_000;
 
 function refuse(reason: string): never {
   // Exit code 2 stops the command. Claude Code shows this text as the reason.
   console.error(`Refused by scripts/agent-guard.ts: ${reason}.`);
   process.exit(2);
+}
+
+/** The text of a patch file, or undefined if it cannot be read. */
+function readPatch(path: string): string | undefined {
+  try {
+    if (statSync(path).size > LARGEST_PATCH) {
+      return undefined;
+    }
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
 }
 
 let command: unknown;
@@ -42,7 +57,7 @@ try {
   branch = undefined;
 }
 
-const result = verdict(command, branch);
+const result = verdict(command, branch, readPatch);
 if (result.decision === "deny") {
   refuse(result.reason);
 }

@@ -20,12 +20,27 @@ export type Verdict =
   // Not the guard's business. Claude Code's own rules decide.
   | { decision: "none" };
 
-/** Files an agent may never change. LICENSE and NOTICE are at the top of the repository. */
+/**
+ * Gives the text of a patch file, or undefined if it cannot be read. The
+ * guard uses it to see which files a patch would change.
+ */
+export type PatchReader = (path: string) => string | undefined;
+
+/**
+ * Files an agent may never change: the documents that define the work, the
+ * rules agents follow, and the settings and guard that hold agents to those
+ * rules. Each path is from the top of the repository.
+ */
 const PROTECTED_FILES = [
   "docs/SPEC.md",
   "docs/BUILD_PLAN.md",
   "LICENSE",
   "NOTICE",
+  "AGENTS.md",
+  "CLAUDE.md",
+  ".claude/settings.json",
+  "scripts/agent-guard.ts",
+  "scripts/agent-guard-hook.ts",
 ];
 
 /** Commands that change or remove the files they are given. */
@@ -40,6 +55,28 @@ const WRITERS = new Set([
 ]);
 
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
+
+/**
+ * The only options a push may carry. None of them changes where the push
+ * goes or what it overwrites. A push with any other option is refused.
+ */
+const KNOWN_PUSH_OPTIONS = new Set([
+  "-u",
+  "--set-upstream",
+  "--tags",
+  "--follow-tags",
+  "-n",
+  "--dry-run",
+  "-v",
+  "--verbose",
+  "-q",
+  "--quiet",
+  "--progress",
+  "--porcelain",
+  "--atomic",
+  "-d",
+  "--delete",
+]);
 
 /** Splits a command line into its simple commands. Quotes are not special, on purpose. */
 function segments(command: string): string[] {
@@ -62,11 +99,70 @@ function program(word: string): string {
   return word.slice(word.lastIndexOf("/") + 1);
 }
 
+/** The protected file a path names, if it names one. */
 function isProtectedFile(word: string): string | undefined {
   const path = word.replace(/^\.\//, "");
   return PROTECTED_FILES.find(
     (file) => path === file || path.endsWith(`/${file}`),
   );
+}
+
+/** The first protected file that the text of a patch would change, if any. */
+function protectedFileInPatch(patch: string): string | undefined {
+  for (const line of patch.split("\n")) {
+    const named =
+      /^diff --git (\S+) (\S+)/.exec(line)?.slice(1) ??
+      /^(?:---|\+\+\+) (\S+)/.exec(line)?.slice(1) ??
+      /^rename (?:from|to) (\S+)/.exec(line)?.slice(1) ??
+      /^copy (?:from|to) (\S+)/.exec(line)?.slice(1) ??
+      [];
+    for (const name of named) {
+      // "git diff" writes a/ and b/ before each path.
+      const file =
+        isProtectedFile(name) ?? isProtectedFile(name.replace(/^[ab]\//, ""));
+      if (file !== undefined) {
+        return file;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Why a command that applies a patch is refused, or null. `list` holds the
+ * words after the command name. A patch that cannot be read is refused,
+ * because nobody can say what it changes.
+ */
+function patchRefusal(list: string[], readPatch: PatchReader): string | null {
+  const files: string[] = [];
+  for (const [index, word] of list.entries()) {
+    const before = list[index - 1] ?? "";
+    if (word === "<" || word === "-i" || word === "--input") {
+      continue;
+    }
+    if (word.startsWith("<")) {
+      files.push(word.slice(1));
+    } else if (word.startsWith("--input=")) {
+      files.push(word.slice("--input=".length));
+    } else if (!word.startsWith("-") || before === "<") {
+      files.push(word);
+    }
+  }
+
+  if (files.length === 0) {
+    return "this patch does not come from a file, so the guard cannot see what it changes";
+  }
+  for (const path of files) {
+    const patch = readPatch(path);
+    if (patch === undefined) {
+      return `the guard cannot read the patch "${path}", so it cannot see what it changes`;
+    }
+    const file = protectedFileInPatch(patch);
+    if (file !== undefined) {
+      return `this patch changes ${file}, which may not be changed by an agent`;
+    }
+  }
+  return null;
 }
 
 /** Why a push is refused, or null. `list` holds the words after "push". */
@@ -91,9 +187,18 @@ function pushRefusal(
     }
   }
 
-  // The first name is the remote. The rest say what is pushed.
+  // Any other option could change what the push means, for example by
+  // naming the remote, so that the first name is already what is pushed.
+  // The guard refuses what it cannot read.
+  const unknown = options.find((option) => !KNOWN_PUSH_OPTIONS.has(option));
+  if (unknown !== undefined) {
+    return `the guard does not know the push option "${unknown}", so it cannot tell what this push does`;
+  }
+
+  // The first name is the remote. The rest say what is pushed. Every name
+  // is checked all the same, in case the first is not a remote after all.
   const pushed = names.slice(1);
-  for (const refspec of pushed) {
+  for (const refspec of names) {
     if (refspec.startsWith("+")) {
       return "a force push is on the stop list";
     }
@@ -158,8 +263,28 @@ function isComment(path: string): boolean {
   );
 }
 
+/**
+ * Where the git command word is, such as "push" in "git -C . push", or -1.
+ * Only options, and the values of -C and -c, may come before it.
+ */
+function gitCommandAt(list: string[], git: number): number {
+  for (let index = git + 1; index < list.length; index += 1) {
+    const word = list[index];
+    if (word === "-C" || word === "-c") {
+      index += 1;
+    } else if (!word.startsWith("-")) {
+      return index;
+    }
+  }
+  return -1;
+}
+
 /** The verdict on one simple command. */
-function judge(segment: string, branch: string | undefined): Verdict {
+function judge(
+  segment: string,
+  branch: string | undefined,
+  readPatch: PatchReader,
+): Verdict {
   const list = words(segment);
   const programs = list.map(program);
   const deny = (reason: string): Verdict => ({ decision: "deny", reason });
@@ -199,7 +324,10 @@ function judge(segment: string, branch: string | undefined): Verdict {
       gitChange ||
       copiedOver
     ) {
-      return deny(`${named[0]} may not be changed by an agent`);
+      const changed = copiedOver
+        ? isProtectedFile(list[list.length - 1])
+        : named[0];
+      return deny(`${changed} may not be changed by an agent`);
     }
   }
 
@@ -215,25 +343,32 @@ function judge(segment: string, branch: string | undefined): Verdict {
     );
   }
 
+  // A patch can change any file, so the guard reads it first.
+  const patchProgram = programs.indexOf("patch");
+  if (patchProgram !== -1) {
+    const reason = patchRefusal(list.slice(patchProgram + 1), readPatch);
+    if (reason !== null) {
+      return deny(reason);
+    }
+  }
+
   const git = programs.indexOf("git");
   if (git !== -1) {
-    const push = list.indexOf("push", git);
-    // "git commit -m '... push ...'" is not a push: the push word must come
-    // before any other git command word.
-    const before = push === -1 ? [] : list.slice(git + 1, push);
-    const isPush =
-      push !== -1 &&
-      before.every(
-        (word, index) =>
-          word.startsWith("-") ||
-          ["-C", "-c"].includes(before[index - 1] ?? ""),
-      );
-    if (isPush) {
-      const reason = pushRefusal(list.slice(push + 1), branch);
+    const at = gitCommandAt(list, git);
+    const gitCommand = at === -1 ? "" : list[at];
+
+    if (gitCommand === "apply" || gitCommand === "am") {
+      const reason = patchRefusal(list.slice(at + 1), readPatch);
       if (reason !== null) {
         return deny(reason);
       }
-      return git === 0 && push === 1
+    }
+    if (gitCommand === "push") {
+      const reason = pushRefusal(list.slice(at + 1), branch);
+      if (reason !== null) {
+        return deny(reason);
+      }
+      return git === 0 && at === 1
         ? { decision: "allow" }
         : { decision: "none" };
     }
@@ -289,9 +424,13 @@ function judge(segment: string, branch: string | undefined): Verdict {
  * It is allowed outright only if it is a single plain command that the
  * guard has read in full.
  */
-export function verdict(command: string, branch: string | undefined): Verdict {
+export function verdict(
+  command: string,
+  branch: string | undefined,
+  readPatch: PatchReader = () => undefined,
+): Verdict {
   const parts = segments(command);
-  const verdicts = parts.map((part) => judge(part, branch));
+  const verdicts = parts.map((part) => judge(part, branch, readPatch));
 
   const denied = verdicts.find((result) => result.decision === "deny");
   if (denied !== undefined) {
@@ -307,8 +446,9 @@ export function verdict(command: string, branch: string | undefined): Verdict {
 export function refusal(
   command: string,
   branch: string | undefined,
+  readPatch: PatchReader = () => undefined,
 ): string | null {
-  const result = verdict(command, branch);
+  const result = verdict(command, branch, readPatch);
   return result.decision === "deny" ? result.reason : null;
 }
 

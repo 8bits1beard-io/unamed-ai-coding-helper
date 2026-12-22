@@ -289,21 +289,25 @@ Made during task T0.1-11. This carries out D22 and D23.
 Made during task T0.1-12. Joshua must approve these settings on the pull request before it merges.
 
 - The settings are in `.claude/settings.json`, which every Claude Code session in this repository loads. They have three parts: commands that may run without asking, things that are blocked, and a guard that reads every shell command before it runs.
-- Blocked by Claude Code's own rules: editing `docs/SPEC.md`, `docs/BUILD_PLAN.md`, `LICENSE` or `NOTICE` with the file tools; the plain forms of a push to `main`, a forced push, a change to repository settings, a merge with the administrator option, and administrator commands. The mode that skips all permission checks is switched off.
+- Nine files are protected, meaning an agent may not change them by any route: `docs/SPEC.md`, `docs/BUILD_PLAN.md`, `LICENSE`, `NOTICE`, `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json`, `scripts/agent-guard.ts` and `scripts/agent-guard-hook.ts`. The first four are the documents that define the work. The next two are the rules agents follow. The last three are what holds agents to the rules, so an agent cannot loosen them. A change to any of them is made by Joshua, or written by an agent as a patch that Joshua reads and applies himself.
+- Blocked by Claude Code's own rules: editing any of the nine protected files with the file tools; the plain forms of a push to `main`, a forced push, a change to repository settings, a merge with the administrator option, and administrator commands. The mode that skips all permission checks is switched off.
 - The guard is `scripts/agent-guard.ts`, run by `scripts/agent-guard-hook.ts`. Claude Code's block rules for shell commands match only the plain form of a command and its documentation says so: an option in another place gets past them. The guard reads the words of the command instead. It refuses:
-  - a push that names `main`, a push of everything, a forced push in any spelling, and a push from `main` that does not say what it pushes;
+  - a push that names `main`, a push of everything, a forced push in any spelling, a push from `main` that does not say what it pushes, and a push with any option the guard does not know, because such an option could change what the push means;
   - `gh` commands that change repository settings, secrets, variables or rules, that switch a workflow on or off, or that read or change the GitHub sign-in;
   - a GitHub request through `gh api` that changes anything other than a comment on a pull request or issue;
   - a merge with the administrator option;
-  - shell commands that change or remove the four protected files;
+  - shell commands that change or remove a protected file;
+  - a patch that changes a protected file, and any patch the guard cannot read, such as one that arrives through a pipe;
   - a Tauri build that would make an installer (D23);
   - administrator commands.
 - The guard also approves three kinds of command outright, when the command is a single plain command it has read in full: a push it has not refused, a pull request merge without the administrator option, and a `gh api` request it has not refused. These cannot be written as allow rules, because an allow rule loose enough to cover them would also cover stop list actions.
 - If the guard cannot read its input it refuses the command.
-- The settings file and the two guard files are themselves on the blocked list, so an agent cannot loosen them with the file tools. A change to them is a pull request that Joshua reads.
+- The sandbox for shell commands is on, as Joshua decided on 2026-12-22. Outside the repository folder a shell command may write only to a temporary folder and to the build tools' own folders, `~/.cargo`, `~/.rustup` and `~/.npm`. A command the sandbox stops may not be tried again outside it, and if the sandbox cannot start, commands do not run. `gh` and the git commands that talk to GitHub run outside the sandbox, as Claude Code's documentation advises on macOS; they still pass through the guard. The settings took effect in the running session without a restart.
 - Limits, stated plainly:
   - The guard is a seat belt, not a wall. A command written to hide what it does, for example one that builds its text at run time, can get past it. Branch protection on GitHub is what actually stops a push to `main` or a merge with failing checks.
   - The guard reads the whole command line, so it also refuses a harmless command that only mentions a refused one, such as text written to a file by a shell command. The file tools are not affected.
-  - Nothing here confines shell commands to the repository folder. Claude Code has a sandbox for that, and a setting that stops its file tools writing outside the folder. Neither is switched on. They could not be tried from inside a running session, and the build tools write to folders in the home folder (`~/.cargo`, `~/.npm`, `~/.rustup`). This is an open question for Joshua, listed in `docs/PROGRESS.md`.
+  - The sandbox covers shell commands only. Claude Code's file tools are not inside it.
+  - Tried under the sandbox on 2026-12-22: `npm run check` passes. `npm run build:app` and `npm run test:ui` fail, because the sandbox refuses the file watching that the Tauri build tool starts, and an app with a window does not start inside it. Until the settings change, those two commands work only when Joshua runs them. What to allow is listed for him in `docs/PROGRESS.md`.
+  - The list of allowed network addresses is not a hard limit in every mode. In the mode this session ran in, a request to an address not on the list went through. Claude Code's documentation says the list is enforced without exception only in the mode that refuses anything not allowed, or by a setting that a repository cannot set and only the user's own settings can.
   - The allow list applies only after the folder is trusted in Claude Code. The block rules and the guard apply at once.
 - The settings do not choose a permission mode. An unattended run should be started in the mode that refuses anything not allowed, rather than asking.
