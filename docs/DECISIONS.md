@@ -271,3 +271,15 @@ Made during task T0.1-10. This carries out D20.
 - To read the real window's title, the test build is given two things the app does not have: Tauri's interface switched on in the page, and the right to read the window title. Both are in `src-tauri/tauri.ui-test.conf.json`, which only `npm run build:ui-test` uses. Tests fail if that file grants anything more, or if the app's own settings gain either. This means the test build differs from the app by exactly that file and the driver.
 - `npm run build:ui-test` writes to the same place as `npm run build:app`. Whichever ran last is the build on disk. Neither is ever given to users.
 - npm does not run the install scripts of the browser driver packages that WebdriverIO brings in, and the embedded driver does not need them.
+
+## D34. Installers from the GitHub runs (2026-12-22)
+
+Made during task T0.1-11. This carries out D22 and D23.
+
+- The workflow is `.github/workflows/installers.yml`. It runs for every pull request and for every tag that starts with `v`. Its jobs are named "Installer for macOS" and "Installer for Windows".
+- macOS gets a disk image for Apple Silicon. Windows gets a setup program for x64, the NSIS kind, which is one file and needs no extra tool on the user's machine. Tauri can also make an MSI package; it is not built, and adding it later is one line.
+- Each job builds on a machine with the right processor, so nothing is cross-built. The list of platforms is in two places that are changed together: the list of jobs in the workflow, and `INSTALLERS` in `scripts/installers.ts`. Adding a platform is one line in each.
+- After the build, `node scripts/installer.ts check` fails unless the build wrote exactly one installer and its file name carries the product name and version from `src-tauri/tauri.conf.json` and the right processor. The run then keeps the installer for download. GitHub keeps such files for 90 days.
+- The installers are release builds with no test feature. They are not signed. macOS and Windows will warn about them until signing is set up in stage 0.11.
+- No command in `package.json` can build an installer, and a test fails if one is added. The only place that asks Tauri for an installer is the workflow.
+- The installer jobs are not required by branch protection. They are slow, and a pull request that breaks the installer still shows a failed job. Joshua can require them if he wants; the names will not change.
