@@ -132,7 +132,7 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - It passes in both the macOS and the Windows GitHub jobs, and each job uploads its screenshot.
   - A test or build check confirms the driver plugin is absent from a release build.
 - Fallback: if the macOS run cannot be made to work in three attempts, use the build plan's fallback (browser against a simulated backend on the Mac, the real app on Windows), record it in `docs/DECISIONS.md` and mark it for Joshua.
-- Status: open
+- Status: done. The embedded driver worked on macOS and Windows, so the fallback was not needed (decisions D32 and D33).
 
 ### T0.1-11 Installers from the test runs
 

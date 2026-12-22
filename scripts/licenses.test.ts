@@ -7,6 +7,7 @@
 import { expect, test } from "vitest";
 import {
   ALLOWED_FOR_TOOLS_ONLY,
+  EXCEPTIONS,
   ALLOWED_IN_APP,
   cargoDependencies,
   findProblems,
@@ -359,7 +360,13 @@ test("applies the tiers to each part of a license expression", () => {
 
 test("keeps the two tiers apart", () => {
   expect(ALLOWED_IN_APP).toContain("Apache-2.0 WITH LLVM-exception");
-  expect(ALLOWED_FOR_TOOLS_ONLY).toEqual(["BlueOak-1.0.0", "CC-BY-4.0"]);
+  expect(ALLOWED_FOR_TOOLS_ONLY).toEqual([
+    "BlueOak-1.0.0",
+    "CC-BY-3.0",
+    "CC-BY-4.0",
+    "CC0-1.0",
+    "PSF-2.0",
+  ]);
   for (const license of ALLOWED_FOR_TOOLS_ONLY) {
     expect(ALLOWED_IN_APP).not.toContain(license);
     expect(isAllowed(license)).toBe(false);
@@ -405,4 +412,48 @@ test("fails rather than pass an empty or unreadable list", () => {
     ),
   ).toThrow();
   expect(() => cargoDependencies(JSON.stringify({}))).toThrow();
+});
+
+test("allows a named exception only for that exact package and version, as a build tool", () => {
+  const cssValue = {
+    shipped: false,
+    source: "npm",
+    name: "css-value",
+    version: "0.0.1",
+    license: undefined,
+  } as const;
+
+  expect(findProblems([cssValue])).toEqual([]);
+
+  // A different version must be looked at again.
+  expect(findProblems([{ ...cssValue, version: "0.0.2" }])).toHaveLength(1);
+  // Never as part of the app.
+  expect(findProblems([{ ...cssValue, shipped: true }])).toHaveLength(1);
+  // A Rust crate of the same name is a different thing.
+  expect(findProblems([{ ...cssValue, source: "cargo" }])).toHaveLength(1);
+  // Another package without a license still fails.
+  expect(findProblems([{ ...cssValue, name: "css-values" }])).toHaveLength(1);
+});
+
+test("an exception does not excuse a license that the package does state", () => {
+  const problems = findProblems([
+    {
+      shipped: false,
+      source: "npm",
+      name: "css-value",
+      version: "0.0.1",
+      license: "SSPL-1.0",
+    },
+  ]);
+
+  expect(problems).toHaveLength(1);
+});
+
+test("every exception says why it was made", () => {
+  expect(EXCEPTIONS.map(({ name, version }) => `${name} ${version}`)).toEqual([
+    "css-value 0.0.1",
+  ]);
+  for (const exception of EXCEPTIONS) {
+    expect(exception.reason.length).toBeGreaterThan(40);
+  }
 });

@@ -28,6 +28,9 @@ const cargo = cargoDependencies(
       "--format-version",
       "1",
       "--locked",
+      // Includes crates that only an optional feature brings in, such as the
+      // UI test driver. They are held to the rules for the app, the stricter case.
+      "--all-features",
       "--manifest-path",
       "src-tauri/Cargo.toml",
     ],

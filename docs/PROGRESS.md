@@ -7,8 +7,10 @@ The running log. Read this first on every pass. It must always be current enough
 ## Where things stand
 
 - Stage: 0.1 Foundation (supervised, run by hand with Joshua present).
-- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-09 are done. The repository holds an empty Tauri app that opens one window and shows its name and version.
-- Next: T0.1-10, the UI test that drives the real app. Joshua said on 2026-12-21 that for the rest of stage 0.1 the tasks run one after another without waiting for his go-ahead. Stop only for a decision or an action from him, and write exactly what is needed at the top of "Waiting on Joshua" as well as telling him.
+- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-10 are done. The repository holds an empty Tauri app that opens one window and shows its name and version.
+- Next: T0.1-11, installers from the test runs. For the rest of stage 0.1 the tasks run one after another without waiting for Joshua's go-ahead (his instruction of 2026-12-21). Stop only for a decision or an action from him, and write exactly what is needed at the top of "Waiting on Joshua" as well as telling him.
+- If GitHub cancels a job because no machine picked it up, that is a fault at GitHub, not a failing check (Joshua, 2026-12-21). Run the job again, up to three times, and note each time in the log below. If it still has not run after three tries, stop and tell Joshua.
+- UI tests: `npm run test:ui`. It opens the app's window for a moment. It is not part of `npm run check`.
 - Branch protection is on for `main` (see below). A pull request merges only when "Checks on macOS" and "Checks on Windows" both pass on its final commit and its branch is up to date with `main`.
 - Before every commit: `npm run check`. It runs format, lint, typecheck, the header check, the license check and test for the interface and the Rust backend.
 - Local builds: always `npm run build:app`. Never build an installer locally (D23).
@@ -89,6 +91,7 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 | T0.1-08 | Small, same session | Tests, one script, two fault demonstrations, one reading of the Foundation's license list. |
 | T0.1-08a | Small, same session | Tests and one change to the script. |
 | T0.1-09 | Small, same session | One workflow file, one local scan and demonstration. |
+| T0.1-10 | Medium, same session | Two documentation passes, about ten local builds and runs, one stop for a license decision. |
 
 ## Log
 
@@ -123,3 +126,6 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-21: T0.1-08a. The tests were written first and eight failed until the code existed. The earlier license tests keep every assertion; their sample dependencies gained the new "part of the app" field, set to the stricter value. The check passes on the real dependencies. One deliberate fault failed and was undone: with `caniuse-lite` and `minimatch` no longer marked as development tools in the lockfile, `npm run check` failed and named both.
 - 2026-12-21: Pull request 10 merged. Codex reviewed it with no findings. Its macOS job was cancelled by GitHub after 15 minutes because no macOS machine picked it up; GitHub's note gave capacity as the reason. The job was run again and passed. If this happens again, run the failed job again before looking for a fault in the code.
 - 2026-12-21: T0.1-09. Joshua approved gitleaks, the job name "Secret scan" and the use of the scratch folder for a local run. Locally, gitleaks 8.30.1 was downloaded to the scratch folder and matched its published checksum; a wrong checksum was shown to be refused. The scan of the full history found nothing. That local scan included the one commit of the closed draft pull request 5, which the GitHub job does not fetch. A file holding a made-up key in a known format, written outside the repository and never committed, made the scanner fail, and was deleted. On GitHub, the scan ran on the pushed branch before any pull request existed, checked the download, scanned 29 commits and found nothing. GitHub's secret scanning and push protection were read back as on.
+- 2026-12-21: Pull request 11 merged. Codex reviewed it with no findings. Its macOS job was cancelled by GitHub unstarted after 15 minutes, as on pull request 10. Run again once; it passed.
+- 2026-12-21: T0.1-10. The embedded driver worked on the Mac at the first attempt: the test started the real app, read its text and saved a screenshot. Two things needed work. The page title is not the window title, so the test build is given the right to ask Tauri for the real title. And the test service waits five seconds before each element lookup for a helper plugin the app does not have, so the tests read the page another way. The saved screenshot was looked at and shows "AI Coding Helper 0.1.0". Shown once: the UI test fails against an ordinary build, which has no driver, and a release build with the driver does not compile.
+- 2026-12-21: The license check stopped the task, as it should: four packages the UI test tools need were not allowed. Joshua approved three licenses for the tools-only tier and one named exception (D32). While adding them, a gap in T0.1-08 was found and closed: crates that only an optional feature brings in were not being checked. They are now, and all pass.
