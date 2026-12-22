@@ -7,8 +7,8 @@ The running log. Read this first on every pass. It must always be current enough
 ## Where things stand
 
 - Stage: 0.1 Foundation (supervised, run by hand with Joshua present).
-- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-10 are done. The repository holds an empty Tauri app that opens one window and shows its name and version.
-- Next: T0.1-11, installers from the test runs. For the rest of stage 0.1 the tasks run one after another without waiting for Joshua's go-ahead (his instruction of 2026-12-21). Stop only for a decision or an action from him, and write exactly what is needed at the top of "Waiting on Joshua" as well as telling him.
+- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-10 are done. T0.1-11 is built and waits only for Joshua to install the macOS installer. The repository holds an empty Tauri app that opens one window and shows its name and version.
+- Next: T0.1-12, the Claude Code permission settings, which Joshua must approve before the merge. For the rest of stage 0.1 the tasks run one after another without waiting for Joshua's go-ahead (his instruction of 2026-12-21). Stop only for a decision or an action from him, and write exactly what is needed at the top of "Waiting on Joshua" as well as telling him.
 - If GitHub cancels a job because no machine picked it up, that is a fault at GitHub, not a failing check (Joshua, 2026-12-21). Run the job again, up to three times, and note each time in the log below. If it still has not run after three tries, stop and tell Joshua.
 - UI tests: `npm run test:ui`. It opens the app's window for a moment. It is not part of `npm run check`.
 - Branch protection is on for `main` (see below). A pull request merges only when "Checks on macOS" and "Checks on Windows" both pass on its final commit and its branch is up to date with `main`.
@@ -18,6 +18,12 @@ The running log. Read this first on every pass. It must always be current enough
 
 ## Waiting on Joshua
 
+- **For T0.1-11: install the macOS installer and confirm the window opens.** Steps:
+  1. On GitHub, open the repository's Actions tab, choose the "Installers" workflow, and open its newest run on `main` or on pull request 13.
+  2. At the bottom of the run page, under Artifacts, download `installer-macos-26` and unzip it. Inside is `AI Coding Helper_0.1.0_aarch64.dmg`.
+  3. Open the disk image and drag the app to Applications.
+  4. Open the app. It is not signed, so macOS will refuse the first time. Go to System Settings, Privacy & Security, scroll down, and choose "Open Anyway" for AI Coding Helper.
+  5. Confirm one window opens, titled "AI Coding Helper", showing "AI Coding Helper 0.1.0". Then tell the agent, and delete the app if you like.
 - After T0.1-09 merges: add the "Secret scan" job to the required checks in branch protection.
 - During T0.1-12: approve the Claude Code permission settings.
 
@@ -92,6 +98,7 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 | T0.1-08a | Small, same session | Tests and one change to the script. |
 | T0.1-09 | Small, same session | One workflow file, one local scan and demonstration. |
 | T0.1-10 | Medium, same session | Two documentation passes, about ten local builds and runs, one stop for a license decision. |
+| T0.1-11 | Small, same session | One script, one workflow, one trial run on GitHub. |
 
 ## Log
 
@@ -129,3 +136,5 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-21: Pull request 11 merged. Codex reviewed it with no findings. Its macOS job was cancelled by GitHub unstarted after 15 minutes, as on pull request 10. Run again once; it passed.
 - 2026-12-21: T0.1-10. The embedded driver worked on the Mac at the first attempt: the test started the real app, read its text and saved a screenshot. Two things needed work. The page title is not the window title, so the test build is given the right to ask Tauri for the real title. And the test service waits five seconds before each element lookup for a helper plugin the app does not have, so the tests read the page another way. The saved screenshot was looked at and shows "AI Coding Helper 0.1.0". Shown once: the UI test fails against an ordinary build, which has no driver, and a release build with the driver does not compile.
 - 2026-12-21: The license check stopped the task, as it should: four packages the UI test tools need were not allowed. Joshua approved three licenses for the tools-only tier and one named exception (D32). While adding them, a gap in T0.1-08 was found and closed: crates that only an optional feature brings in were not being checked. They are now, and all pass.
+- 2026-12-22: Pull request 12 merged. On GitHub the UI test passed at the first run on both platforms, three tests each, and each job kept its screenshot. The Windows screenshot was looked at and shows "AI Coding Helper 0.1.0". Codex reviewed the pull request with no findings. No job needed running again.
+- 2026-12-22: T0.1-11. The tests were written first and failed until the code existed. The workflow was tried on draft pull request 13 and both installer jobs passed at the first run, in about four and five minutes. Both installers were downloaded to the scratch folder. The Windows one is a 1.9 MB setup program for x64. The macOS one is a 2.7 MB disk image; it was attached without opening a Finder window and holds the app at version 0.1.0, with the approved identifier, built for Apple Silicon only, with a local signature and no developer identity. The release app contains no trace of the UI test driver. The app from the installer has not been started by anyone yet; that is Joshua's check.

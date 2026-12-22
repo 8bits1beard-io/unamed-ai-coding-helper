@@ -17,3 +17,4 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.1-08a: split the allowed licenses into two tiers. `BlueOak-1.0.0` and `CC-BY-4.0` are allowed for build tools only, and the check fails if a dependency under either would be part of the app (D30).
 - T0.1-09: added the secret scan. Every push and every pull request now scans the full history for keys, tokens and passwords (D31).
 - T0.1-10: added the UI test. `npm run test:ui` starts the real app, checks its window's title and text, and saves a screenshot, on macOS and Windows. The test driver cannot reach a build that users install (D33). Three more tools-only licenses and one named exception were approved (D32).
+- T0.1-11: the GitHub runs now build an unsigned installer for every pull request and every version tag: a disk image for Apple Silicon Macs and a setup program for x64 Windows (D34).

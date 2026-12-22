@@ -142,7 +142,7 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - A macOS installer and a Windows installer are attached to the run and can be downloaded.
   - Joshua installs the macOS one and sees the window open.
   - The installer's version matches the single source from T0.1-06.
-- Status: open
+- Status: built and checked (decision D34). One check is still open: Joshua installs the macOS installer and sees the window open.
 
 ### T0.1-12 Claude Code permission settings
 

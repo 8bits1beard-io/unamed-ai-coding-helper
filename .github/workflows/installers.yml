@@ -1,0 +1,98 @@
+# Copyright (C) 2026 Joshua Walderbach
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
+
+# Builds an installer on each platform and keeps it with the run, for every
+# pull request and for every version tag. Installers are built here only,
+# never on a developer's machine (decision D23).
+#
+# The installers are not signed. Signing waits for stage 0.11.
+
+name: Installers
+
+on:
+  pull_request:
+  push:
+    tags:
+      - "v*"
+
+# The jobs only read the repository.
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces the run for the older one.
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # One installer per platform for version 1.0: Apple Silicon on macOS
+        # and x64 on Windows (decision D22). Each image has that processor.
+        # To add a platform, add a line here and one in scripts/installers.ts.
+        include:
+          - name: Installer for macOS
+            image: macos-26
+          - name: Installer for Windows
+            image: windows-2025
+
+    defaults:
+      run:
+        # The same shell on both platforms, so each step is written once.
+        shell: bash
+
+    steps:
+      # Every action is pinned to a commit, with its release named beside it.
+      - name: Get the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1"
+          cache: npm
+
+      - name: Install Rust
+        # Installs the version named in rust-toolchain.toml.
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Reuse Rust build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: rust-release-${{ matrix.image }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.lock') }}
+
+      - name: Install npm packages
+        run: npm ci
+
+      - name: Build the installer
+        # A release build, with none of the test features.
+        # Each command is on its own line so that a failure in it stops the step.
+        run: |
+          bundle="$(node scripts/installer.ts bundle)"
+          npx tauri build --bundles "$bundle"
+
+      - name: Check the installer's name, version and size
+        id: installer
+        run: |
+          path="$(node scripts/installer.ts check)"
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-${{ matrix.image }}
+          path: ${{ steps.installer.outputs.path }}
+          if-no-files-found: error
