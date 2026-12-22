@@ -1,0 +1,99 @@
+{
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "allow": [
+      "Bash(npm ci)",
+      "Bash(npm run check)",
+      "Bash(npm run format)",
+      "Bash(npm run format:fix)",
+      "Bash(npm run lint)",
+      "Bash(npm run typecheck)",
+      "Bash(npm run headers)",
+      "Bash(npm run licenses)",
+      "Bash(npm run test)",
+      "Bash(npm run test:ui)",
+      "Bash(npm run build)",
+      "Bash(npm run build:app)",
+      "Bash(npm run build:ui-test)",
+      "Bash(npx vitest run *)",
+      "Bash(npx tsc --noEmit *)",
+      "Bash(npx prettier --check *)",
+      "Bash(npx prettier --write *)",
+      "Bash(npx eslint *)",
+      "Bash(cargo fmt --manifest-path src-tauri/Cargo.toml *)",
+      "Bash(cargo clippy --manifest-path src-tauri/Cargo.toml *)",
+      "Bash(cargo test --manifest-path src-tauri/Cargo.toml *)",
+      "Bash(cargo check --manifest-path src-tauri/Cargo.toml *)",
+      "Bash(cargo tree --manifest-path src-tauri/Cargo.toml *)",
+      "Bash(cargo metadata --manifest-path src-tauri/Cargo.toml *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git branch --show-current)",
+      "Bash(git rev-parse *)",
+      "Bash(git ls-files *)",
+      "Bash(git fetch *)",
+      "Bash(git pull --ff-only)",
+      "Bash(git checkout main)",
+      "Bash(git checkout -b task/*)",
+      "Bash(git switch main)",
+      "Bash(git switch -c task/*)",
+      "Bash(git merge main)",
+      "Bash(git add *)",
+      "Bash(git commit -m *)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr checks *)",
+      "Bash(gh pr ready *)",
+      "Bash(gh pr list *)",
+      "Bash(gh run list *)",
+      "Bash(gh run view *)",
+      "Bash(gh run watch *)",
+      "Bash(gh run rerun *)"
+    ],
+    "deny": [
+      "Edit(/docs/SPEC.md)",
+      "Edit(/docs/BUILD_PLAN.md)",
+      "Edit(/LICENSE)",
+      "Edit(/NOTICE)",
+      "Edit(/.claude/settings.json)",
+      "Edit(/scripts/agent-guard.ts)",
+      "Edit(/scripts/agent-guard-hook.ts)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * main*)",
+      "Bash(git push *:main*)",
+      "Bash(git push --all*)",
+      "Bash(git push --mirror*)",
+      "Bash(gh repo edit*)",
+      "Bash(gh repo delete*)",
+      "Bash(gh repo rename*)",
+      "Bash(gh repo archive*)",
+      "Bash(gh secret*)",
+      "Bash(gh variable*)",
+      "Bash(gh ruleset*)",
+      "Bash(gh workflow disable*)",
+      "Bash(gh workflow enable*)",
+      "Bash(gh auth token*)",
+      "Bash(gh pr merge * --admin*)",
+      "Bash(gh pr merge --admin*)",
+      "Bash(sudo *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/agent-guard-hook.ts\""
+          }
+        ]
+      }
+    ]
+  }
+}
