@@ -6,9 +6,9 @@ The running log. Read this first on every pass. It must always be current enough
 
 ## Where things stand
 
-- Stage: 0.1 Foundation (supervised, run by hand with Joshua present).
-- State: Joshua approved the task list on 2026-12-20 with three changes, all applied. T0.1-01 to T0.1-10 are done. T0.1-11 is built and waits only for Joshua to install the macOS installer. The repository holds an empty Tauri app that opens one window and shows its name and version.
-- Next: T0.1-12 and T0.1-12a are in pull request 14, which Joshua has approved; it merges when its jobs pass and Codex has no findings. After it, T0.1-13: one small pull request through the whole cycle, then the tag. For the rest of stage 0.1 the tasks run one after another without waiting for Joshua's go-ahead (his instruction of 2026-12-21). Stop only for a decision or an action from him, and write exactly what is needed at the top of "Waiting on Joshua" as well as telling him.
+- Stage: 0.1 Foundation is complete with the merge of T0.1-13 and the tag `v0.1.0`. Its summary is in the section "Stage 0.1 summary" below. Stage 0.2 (Engine, the gate) is next and has not started.
+- Before stage 0.2 starts: Joshua adds the address the OpenCode engine files are downloaded from to the network list in his own Claude Code settings (build plan section 9), and the task list for stage 0.2 is written.
+- State: every task of stage 0.1 is done. One check is still open from T0.1-11: Joshua installs the macOS installer and sees the window open. The repository holds an empty Tauri app that opens one window and shows its name and version.
 - Claude Code settings are in `.claude/settings.json` (D35). A guard reads every shell command. It also refuses a harmless command whose text mentions a refused one, so write files with the file tools, not from the shell.
 - Shell commands run in a sandbox (D35, D36). Nine files are protected and an agent cannot change them by any route; a change to one is a patch that Joshua reads and applies himself with `! git apply <file>`.
 - **Guard findings that branch protection or the sandbox already cover** (Joshua, 2026-12-22, D36): answer the finding with that reason, list it under "Needs Joshua's review", and save the fix as a file in `docs/pending/`. Do not ask Joshua to apply each one as it comes.
@@ -16,28 +16,46 @@ The running log. Read this first on every pass. It must always be current enough
 - **Order after Joshua changes a protected file** (his instruction of 2026-12-22; it applies every time): the sandbox refuses writes to the nine protected files, and that includes git writing them during a checkout. So after such a pull request merges, do not run `git checkout main` while the local `main` is behind. First run `git fetch origin main:main`, which moves the local `main` without touching any file, and only then switch to it.
 - If GitHub cancels a job because no machine picked it up, that is a fault at GitHub, not a failing check (Joshua, 2026-12-21). Run the job again, up to three times, and note each time in the log below. If it still has not run after three tries, stop and tell Joshua.
 - UI tests: `npm run test:ui`, in the GitHub runs only (D36). It opens the app's window, which the sandbox does not allow. It is not part of `npm run check`.
-- Branch protection is on for `main` (see below). A pull request merges only when "Checks on macOS" and "Checks on Windows" both pass on its final commit and its branch is up to date with `main`.
+- Branch protection is on for `main` (see below). A pull request merges only when "Checks on macOS", "Checks on Windows" and "Secret scan" all pass on its final commit and its branch is up to date with `main`.
 - Before every commit: `npm run check`. It runs format, lint, typecheck, the header check, the license check and test for the interface and the Rust backend.
 - Local builds: always `npm run build:local` (D36). `npm run build:app` is for the GitHub runs. Never build an installer locally (D23).
 - Cycle changes (build plan section 4, decisions D11 and D12): make every commit first, with the tracking-file update as the last one, and only then open the pull request, so Codex's one automatic review covers everything. Ask Codex again only after pushing fixes for its findings.
 
 ## Waiting on Joshua
 
-- **For T0.1-13, after pull request 14 merges: place the corrected `docs/SPEC.md` and `docs/BUILD_PLAN.md` in the working tree** (Joshua's instruction of 2026-12-22). The agent first runs `git fetch origin main:main`, switches to `main`, creates the task branch, then stops and tells Joshua. Joshua places the two files himself. The agent then makes the README change, commits all three files, records the two authorized edits in `docs/DECISIONS.md`, and takes the pull request through the full cycle. Codex is expected to flag the two edits; the agent answers the finding and lists it under "Needs Joshua's review". After the merge: tag `v0.1.0` and write the stage summary.
 - **For T0.1-11: install the macOS installer and confirm the window opens.** Steps:
   1. On GitHub, open the repository's Actions tab, choose the "Installers" workflow, and open its newest run on `main` or on pull request 13.
   2. At the bottom of the run page, under Artifacts, download `installer-macos-26` and unzip it. Inside is `AI Coding Helper_0.1.0_aarch64.dmg`.
   3. Open the disk image and drag the app to Applications.
   4. Open the app. It is not signed, so macOS will refuse the first time. Go to System Settings, Privacy & Security, scroll down, and choose "Open Anyway" for AI Coding Helper.
   5. Confirm one window opens, titled "AI Coding Helper", showing "AI Coding Helper 0.1.0". Then tell the agent, and delete the app if you like.
-- After T0.1-09 merges: add the "Secret scan" job to the required checks in branch protection.
+
+## Stage 0.1 summary
+
+Written on 2026-12-22 as part of T0.1-13, the last task of the stage. The tag `v0.1.0` is made after that task's pull request merges.
+
+- **What exists.** An empty Tauri app that opens one window and shows its name and version, defined in one place. One command, `npm run check`, runs format, lint, type checks, the header check, the license check and every test, and `npm run build:local` builds the app. The GitHub runs do the same on macOS and Windows for every pull request, and also run the UI test against the real app, scan for secrets, and build an unsigned installer for each system.
+- **How it went.** Fifteen tasks, T0.1-01 to T0.1-13 with T0.1-08a and T0.1-12a added on the way, in fifteen pull requests. No task was blocked. Decisions D11 to D37 were recorded.
+- **What the stage taught, now written into the build plan by Joshua (D37).**
+  - The UI test works on the real app on both systems, so the browser fallback is not needed.
+  - An agent's shell commands run in a sandbox, behind a guard, and nine files can be changed only by Joshua. The UI test and the Tauri build tool cannot run in the sandbox, so they belong to the GitHub runs.
+  - The list of network addresses an agent can reach lives in Joshua's own settings.
+  - GitHub's macOS machines are short. A job that no machine picks up is run again, not treated as a failure. No other free label is known to be better.
+  - Codex reviews are useful on the guard: three reviews found three real gaps in how it read a push.
+- **Still open for Joshua.**
+  - Install the macOS installer and see the window open (T0.1-11, steps under "Waiting on Joshua").
+  - Apply the saved guard fix in `docs/pending/` with his next batch of protected-file changes.
+  - Read the list "Needs Joshua's review".
+  - Before stage 0.2: add the engine's download address to his network list.
+- **Known and not acted on.** GitHub reports four moderate alerts on packages used only by development tools: `css-what`, `minimatch` (two) and `glob`. None is in the app.
+- **Not done in this stage, by design.** Nobody has yet started the app from an installer. Signing waits for stage 0.11.
 
 ## Branch protection
 
 Joshua turned on branch protection for `main` on 2026-12-21, earlier than the build plan's "end of stage 0.1". The settings, as read back from GitHub:
 
 - A pull request is required. No approving review is required.
-- The checks "Checks on macOS" and "Checks on Windows" must pass.
+- The checks "Checks on macOS", "Checks on Windows" and "Secret scan" must pass (read back on 2026-12-22).
 - The branch must be up to date with `main` before it merges. So each task branch starts from the latest `main`, and if `main` moves while a pull request is open, the branch is brought up to date by merging `main` into it, never by force pushing.
 - The rules apply to administrators too.
 
@@ -110,6 +128,8 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 | T0.1-10 | Medium, same session | Two documentation passes, about ten local builds and runs, one stop for a license decision. |
 | T0.1-11 | Small, same session | One script, one workflow, one trial run on GitHub. |
 | T0.1-12 | Small to medium, same session | One documentation pass, one guard script with sixteen tests, two live demonstrations. |
+| T0.1-12a | Medium, same session | Three Codex reviews, three sets of changes prepared for Joshua to apply, sandbox trials, three documentation passes. |
+| T0.1-13 | Small, same session | A README, two files placed by Joshua, the stage summary. |
 
 ## Log
 
@@ -156,3 +176,4 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-22: On pull request 14, commit `eb0aa50`, GitHub cancelled "Checks on macOS" and "Installer for macOS" after 15 minutes because no runner picked them up. Re-run once, the first of three tries allowed.
 - 2026-12-22: T0.1-12a, inside pull request 14. Codex's second review found that a push of all matching branches or one with a wildcard was not refused. The fix and the hardening Joshua asked for were written as one file of changes, tested on a copy, and applied by Joshua. Decision D36 lists what changed. Shown once, inside the sandbox: a script that opened each of the nine protected files for writing was refused nine times with "Operation not permitted", and the same script was allowed on `README.md`. Shown once: the hook command from the settings ended with exit code 2 when its guard file did not exist, and with 0 for an ordinary command with the real guard. With the strict network setting and the seven addresses in Joshua's own settings, the seven were reached and `example.com` was refused. One existing test was changed, in `scripts/ui-test-driver.test.ts`: it used to flag any script that switches on a feature, and now flags the UI test feature, all features at once and the UI test settings, and requires that the only other feature named is the one the local build needs.
 - 2026-12-22: Pull request 14. Codex's third review found one more form of push the guard does not refuse. Joshua decided to merge with the finding answered: branch protection covers it, and the fix is saved under `docs/pending/`. The re-run of the two macOS jobs on commit `eb0aa50` was overtaken by the next push; on that push all six jobs passed first time.
+- 2026-12-22: Pull request 14 merged with all six jobs passing on its final commit. T0.1-13: the local `main` was moved with a fetch before the switch, as the new order requires. Joshua placed corrected copies of `docs/SPEC.md` and `docs/BUILD_PLAN.md` in the working tree himself; the agent read the differences, recorded them as D37 and committed the files as placed, with a new README. The required checks on `main` were read back and now include "Secret scan".

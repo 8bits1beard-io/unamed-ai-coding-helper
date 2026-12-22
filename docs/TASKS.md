@@ -176,5 +176,6 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - The merge happens only after both.
   - `docs/TASKS.md`, `docs/PROGRESS.md` and `CHANGELOG.md` are updated.
   - The tag `v0.1.0` exists and its run produced both installers.
-- Then, for Joshua: turn on branch protection for `main` as described in build plan section 9.
-- Status: open
+- Then, for Joshua: turn on branch protection for `main` as described in build plan section 9. Done early, on 2026-12-21.
+- Added by Joshua on 2026-12-22: the same pull request carries his corrected `docs/SPEC.md` and `docs/BUILD_PLAN.md`, which he placed himself (decision D37).
+- Status: done, except the tag, which is made after the merge.
