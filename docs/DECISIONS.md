@@ -241,3 +241,33 @@ Joshua approved the scanner and the job name on 2026-12-21, during task T0.1-09.
 - Anything the scanner finds is hidden in the log, so a run cannot itself publish a secret.
 - The scanner is not installed on anyone's machine and is not part of `npm run check`. For a local run, download the same release into a scratch folder outside the repository. A local scan of the folder, rather than of the history, also reads ignored build output and reports two false alarms in Rust build files. The history scan is the one that counts.
 - GitHub's own secret scanning and push protection are also on, turned on by Joshua on 2026-12-21. They are a second, separate guard.
+
+## D32. More tools-only licenses and one named exception (2026-12-21)
+
+Joshua approved all of this on 2026-12-21, during task T0.1-10. It adds to D30.
+
+- Three licenses join the tools-only tier. Each is needed by one package that the UI test tools bring in, and none of those packages is part of the app.
+  - `PSF-2.0`, for `argparse` 3.0.5, needed by the test framework mocha.
+  - `CC-BY-3.0`, for `spdx-exceptions` 2.5.0, a data list needed by the WebdriverIO command line tool.
+  - `CC0-1.0`, for `spdx-license-ids` 3.0.24, a data list needed by the same tool.
+- A new kind of entry: a named exception. It allows one exact package and version that states no license in its package data, as a build tool only. The list is `EXCEPTIONS` in `scripts/licenses.ts`. Each entry carries its reason.
+  - `css-value` 0.0.1, from npm. Its `package.json` has no license field. Its `Readme.md` ends with the full text of the MIT license. `webdriverio` needs it.
+- An exception does not cover another version, a package that would be part of the app, a Rust crate of the same name, or a package that states a license that is not allowed. Tests cover each case. A new version of `css-value` fails the check until someone looks at it.
+- A new exception needs Joshua's approval and a new entry here.
+- The license check now runs `cargo metadata` with every optional feature on, so the crates that only the UI test driver brings in are checked too. They are held to the rules for the app, the stricter case, and all pass. The count is now 587 npm packages and 397 crates.
+
+## D33. The UI test (2026-12-21)
+
+Made during task T0.1-10. This carries out D20.
+
+- `npm run test:ui` builds the app for the tests and runs WebdriverIO against the real app. The tests are in `ui-tests/`, the settings in `wdio.conf.ts`. Both GitHub jobs run it and keep its screenshot. It is not part of `npm run check`, because it opens a window.
+- Packages, all MIT and all exact: `@wdio/cli`, `@wdio/local-runner`, `@wdio/mocha-framework` and `@wdio/spec-reporter` 10.2.0, `@wdio/tauri-service` 2.0.0, and the Rust crate `tauri-plugin-wdio-webdriver` 2.0.0.
+- The driver is the embedded one, built into the app, as D20 chose. It worked on macOS at the first attempt. The build plan's fallback is not needed.
+- The driver lets another program control the app, so it must never reach users. Three guards:
+  - It is an optional Cargo feature, `ui-test`. Only `npm run build:ui-test` turns it on. A test reads Cargo's own list of what an ordinary build contains and fails if the driver is on it.
+  - A release build with the feature on does not compile.
+  - The driver starts only when the test runner names a port for it.
+- The helper plugin `tauri-plugin-wdio` is not used. It would have to be imported by the interface itself, which would put test code in the app. Without it the tests read the page with `browser.execute` instead of finding elements, because each element lookup would wait five seconds for that plugin.
+- To read the real window's title, the test build is given two things the app does not have: Tauri's interface switched on in the page, and the right to read the window title. Both are in `src-tauri/tauri.ui-test.conf.json`, which only `npm run build:ui-test` uses. Tests fail if that file grants anything more, or if the app's own settings gain either. This means the test build differs from the app by exactly that file and the driver.
+- `npm run build:ui-test` writes to the same place as `npm run build:app`. Whichever ran last is the build on disk. Neither is ever given to users.
+- npm does not run the install scripts of the browser driver packages that WebdriverIO brings in, and the embedded driver does not need them.
