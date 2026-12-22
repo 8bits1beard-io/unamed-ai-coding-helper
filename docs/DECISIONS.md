@@ -283,3 +283,27 @@ Made during task T0.1-11. This carries out D22 and D23.
 - The installers are release builds with no test feature. They are not signed. macOS and Windows will warn about them until signing is set up in stage 0.11.
 - No command in `package.json` can build an installer, and a test fails if one is added. The only place that asks Tauri for an installer is the workflow.
 - The installer jobs are not required by branch protection. They are slow, and a pull request that breaks the installer still shows a failed job. Joshua can require them if he wants; the names will not change.
+
+## D35. Claude Code settings for unattended work (2026-12-22)
+
+Made during task T0.1-12. Joshua must approve these settings on the pull request before it merges.
+
+- The settings are in `.claude/settings.json`, which every Claude Code session in this repository loads. They have three parts: commands that may run without asking, things that are blocked, and a guard that reads every shell command before it runs.
+- Blocked by Claude Code's own rules: editing `docs/SPEC.md`, `docs/BUILD_PLAN.md`, `LICENSE` or `NOTICE` with the file tools; the plain forms of a push to `main`, a forced push, a change to repository settings, a merge with the administrator option, and administrator commands. The mode that skips all permission checks is switched off.
+- The guard is `scripts/agent-guard.ts`, run by `scripts/agent-guard-hook.ts`. Claude Code's block rules for shell commands match only the plain form of a command and its documentation says so: an option in another place gets past them. The guard reads the words of the command instead. It refuses:
+  - a push that names `main`, a push of everything, a forced push in any spelling, and a push from `main` that does not say what it pushes;
+  - `gh` commands that change repository settings, secrets, variables or rules, that switch a workflow on or off, or that read or change the GitHub sign-in;
+  - a GitHub request through `gh api` that changes anything other than a comment on a pull request or issue;
+  - a merge with the administrator option;
+  - shell commands that change or remove the four protected files;
+  - a Tauri build that would make an installer (D23);
+  - administrator commands.
+- The guard also approves three kinds of command outright, when the command is a single plain command it has read in full: a push it has not refused, a pull request merge without the administrator option, and a `gh api` request it has not refused. These cannot be written as allow rules, because an allow rule loose enough to cover them would also cover stop list actions.
+- If the guard cannot read its input it refuses the command.
+- The settings file and the two guard files are themselves on the blocked list, so an agent cannot loosen them with the file tools. A change to them is a pull request that Joshua reads.
+- Limits, stated plainly:
+  - The guard is a seat belt, not a wall. A command written to hide what it does, for example one that builds its text at run time, can get past it. Branch protection on GitHub is what actually stops a push to `main` or a merge with failing checks.
+  - The guard reads the whole command line, so it also refuses a harmless command that only mentions a refused one, such as text written to a file by a shell command. The file tools are not affected.
+  - Nothing here confines shell commands to the repository folder. Claude Code has a sandbox for that, and a setting that stops its file tools writing outside the folder. Neither is switched on. They could not be tried from inside a running session, and the build tools write to folders in the home folder (`~/.cargo`, `~/.npm`, `~/.rustup`). This is an open question for Joshua, listed in `docs/PROGRESS.md`.
+  - The allow list applies only after the folder is trusted in Claude Code. The block rules and the guard apply at once.
+- The settings do not choose a permission mode. An unattended run should be started in the mode that refuses anything not allowed, rather than asking.

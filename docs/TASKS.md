@@ -153,7 +153,7 @@ Until T0.1-05 merges there are no GitHub test runs, so tasks 01 to 04 are proved
   - That test passes.
   - Joshua reads the settings and approves them on the pull request before the merge. This task does not merge without his approval.
   - Shown once: with the settings active, an attempt to push to `main` is refused.
-- Status: open
+- Status: written and tested (decision D35). Waiting for Joshua to approve the settings on the pull request.
 
 ### T0.1-13 Trivial pull request through the whole cycle, then tag
 

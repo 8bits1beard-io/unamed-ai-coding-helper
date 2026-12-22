@@ -18,3 +18,4 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.1-09: added the secret scan. Every push and every pull request now scans the full history for keys, tokens and passwords (D31).
 - T0.1-10: added the UI test. `npm run test:ui` starts the real app, checks its window's title and text, and saves a screenshot, on macOS and Windows. The test driver cannot reach a build that users install (D33). Three more tools-only licenses and one named exception were approved (D32).
 - T0.1-11: the GitHub runs now build an unsigned installer for every pull request and every version tag: a disk image for Apple Silicon Macs and a setup program for x64 Windows (D34).
+- T0.1-12: added Claude Code settings that allow the commands of the task cycle and block the stop list, with a guard that reads every shell command before it runs (D35).
