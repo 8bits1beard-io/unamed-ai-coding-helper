@@ -238,6 +238,39 @@ fn the_users_own_folders_are_not_read_or_written() {
     fs::remove_dir_all(&folder).ok();
 }
 
+/// Stops a process from outside, the way a crash or the user would.
+fn end_by_force(process: u32) {
+    let ended = if cfg!(windows) {
+        Command::new("taskkill")
+            .args(["/F", "/PID", &process.to_string()])
+            .output()
+    } else {
+        Command::new("kill")
+            .args(["-9", &process.to_string()])
+            .output()
+    };
+    assert!(ended.expect("the command runs").status.success());
+}
+
+#[test]
+fn the_backend_notices_when_the_engine_ends_by_itself() {
+    let folder = scratch_folder("dies");
+    let mut engine = Engine::start(&settings(&folder)).expect("the engine starts");
+    assert!(!engine.has_stopped());
+
+    end_by_force(process_number(&engine));
+
+    let limit = Instant::now() + Duration::from_secs(10);
+    while !engine.has_stopped() && Instant::now() < limit {
+        sleep(Duration::from_millis(50));
+    }
+    assert!(engine.has_stopped(), "the backend still thinks it runs");
+    // It stays that way, and stopping it afterwards is harmless.
+    assert!(engine.has_stopped());
+    engine.stop();
+    fs::remove_dir_all(&folder).ok();
+}
+
 #[test]
 fn a_missing_engine_is_reported_at_once_and_plainly() {
     let folder = scratch_folder("missing");

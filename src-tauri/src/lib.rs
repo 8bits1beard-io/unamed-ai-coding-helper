@@ -62,11 +62,24 @@ fn status_of(state: &EngineState) -> EngineStatus {
     }
 }
 
+/// The engine can end by itself after a good start. The state must then
+/// stop saying that it runs.
+fn notice_an_engine_that_ended(state: &mut EngineState) {
+    if let EngineState::Running(engine) = state {
+        if engine.has_stopped() {
+            *state = EngineState::Failed("the engine stopped by itself".to_owned());
+        }
+    }
+}
+
 /// Tells the interface whether the engine is running.
 #[tauri::command]
 fn engine_status(engine: tauri::State<'_, SharedEngine>) -> EngineStatus {
     match engine.lock() {
-        Ok(state) => status_of(&state),
+        Ok(mut state) => {
+            notice_an_engine_that_ended(&mut state);
+            status_of(&state)
+        }
         Err(_) => status_of(&EngineState::Failed(
             "the app lost track of the engine".to_owned(),
         )),

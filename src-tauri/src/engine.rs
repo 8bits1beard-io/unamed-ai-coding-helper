@@ -116,6 +116,23 @@ fn engine_folders(home: &Path) -> [(&'static str, PathBuf); 4] {
     ]
 }
 
+/// Everything the engine is told through its environment.
+fn engine_environment(home: &Path, password: &str) -> Vec<(&'static str, OsString)> {
+    let mut settings: Vec<(&'static str, OsString)> = vec![
+        ("OPENCODE_SERVER_PASSWORD", password.into()),
+        // The engine version is pinned. It must not replace itself.
+        ("OPENCODE_DISABLE_AUTOUPDATE", "1".into()),
+        // Left alone, the engine fetches a model list from models.opencode.ai
+        // every time it starts. The app reaches the network only where the
+        // user chose it, so that is off (decision D40).
+        ("OPENCODE_DISABLE_MODELS_FETCH", "1".into()),
+    ];
+    for (name, folder) in engine_folders(home) {
+        settings.push((name, folder.into()));
+    }
+    settings
+}
+
 /// The folder the engine works in until a session names a project.
 fn working_folder(home: &Path) -> PathBuf {
     home.join("work")
@@ -255,15 +272,10 @@ fn supervise(program: &Path, home: &Path, port: &OsString) -> i32 {
         .args(["serve", "--hostname", "127.0.0.1", "--port"])
         .arg(port)
         .current_dir(working_folder(home))
-        .env("OPENCODE_SERVER_PASSWORD", password.trim())
-        // The engine version is pinned. It must not replace itself.
-        .env("OPENCODE_DISABLE_AUTOUPDATE", "1")
+        .envs(engine_environment(home, password.trim()))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    for (name, folder) in engine_folders(home) {
-        command.env(name, folder);
-    }
     without_a_window(&mut command);
     let Ok(mut engine) = command.spawn() else {
         return 3;
@@ -455,6 +467,12 @@ impl Engine {
         request(self.port, &self.password, path)
     }
 
+    /// Whether the engine has ended, by itself or because it was stopped.
+    /// The supervisor ends when the engine does, so this asks about it.
+    pub fn has_stopped(&mut self) -> bool {
+        !matches!(self.supervisor.try_wait(), Ok(None))
+    }
+
     /// Stops the engine and waits until it is gone. Safe to call twice.
     pub fn stop(&mut self) {
         stop_supervisor(&mut self.supervisor);
@@ -557,6 +575,36 @@ mod tests {
             assert!(folder.starts_with(&home), "{name}");
         }
         assert!(working_folder(&home).starts_with(&home));
+    }
+
+    #[test]
+    fn the_engine_is_told_not_to_reach_the_network_by_itself() {
+        let secret = Secret::new("do-not-show-this".to_owned());
+        let settings = engine_environment(Path::new("home"), secret.reveal());
+        let value_of = |name: &str| {
+            settings
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.to_string_lossy().into_owned())
+        };
+
+        // No model list fetched and no new version fetched, unless the user
+        // chooses otherwise in a later stage.
+        assert_eq!(
+            value_of("OPENCODE_DISABLE_MODELS_FETCH").as_deref(),
+            Some("1")
+        );
+        assert_eq!(
+            value_of("OPENCODE_DISABLE_AUTOUPDATE").as_deref(),
+            Some("1")
+        );
+        assert_eq!(
+            value_of("OPENCODE_SERVER_PASSWORD").as_deref(),
+            Some("do-not-show-this")
+        );
+        for (name, _) in engine_folders(Path::new("home")) {
+            assert!(value_of(name).is_some(), "{name}");
+        }
     }
 
     #[test]
