@@ -4,6 +4,10 @@ Author: Joshua Walderbach
 
 One entry per merged task, grouped by version. Versions follow section 6 of `docs/BUILD_PLAN.md`: each completed stage is tagged `v0.<stage>.0`.
 
+## Unreleased (stage 0.2 Engine, will be v0.2.0)
+
+- T0.2-00: wrote the task list for stage 0.2. No code.
+
 ## v0.1.0 (stage 0.1 Foundation, 2026-12-22)
 
 - T0.1-01: added the task list, progress log, ideas page and changelog. Moved the tracking-file update to before the merge in the build plan's task cycle (decision D11), and the opening of the pull request to after the last commit (decision D12).
