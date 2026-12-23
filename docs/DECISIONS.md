@@ -387,12 +387,12 @@ All decided by Joshua on 2026-12-23, after reading the task list for stage 0.2.
 - **Its own folders.** The engine is given the four `XDG_*_HOME` settings, all inside the app's data folder under `engine/`, and works in `engine/work`. On macOS that is `~/Library/Application Support/io.github.8bits1beard-io.agents-app/engine/`. A test tells the engine that an empty folder is the user's home and checks the folder stays empty.
 - **A supervisor between the app and the engine.** The engine does not stop when its input closes (tried), and the standard library has no way to tie a child's life to its parent on both systems. So the app starts its own program a second time with the argument `--engine-supervisor`. That copy starts the engine, then waits for the line from the app to close, and stops the engine when it does. The operating system closes that line however the app ends: quit, window closed, failure, or stopped by force. The app also stops the engine itself when it exits normally. This needed no new dependency.
   - Not covered: if the supervisor itself is stopped by force while the app lives on, the engine keeps running until the app is next started. Nothing in the app does that.
-- **The password.** The engine protects `/api/` with a user name, `opencode`, and a password, sent as HTTP Basic. Left alone it makes a password and prints it on its standard output. Given one in `OPENCODE_SERVER_PASSWORD` it uses that one and prints nothing. The app makes 32 random bytes with the operating system's random source at every start, hands them to the supervisor down the line (not on the command line), and the supervisor sets the engine's environment. The engine's output is thrown away, never logged. T0.2-04 tests the privacy of this and writes down what remains visible.
+- **The password.** The engine protects `/api/` with a user name, `opencode`, and a password, sent as HTTP Basic. How the app gets that password changed in T0.2-04: see D42, which replaces what T0.2-02 first built (the app made a password and handed it to the engine in its environment).
 - **The engine must not replace itself.** The supervisor sets `OPENCODE_DISABLE_AUTOUPDATE=1`. Not yet shown: that this setting is honoured. T0.2-03 refuses any other version in any case.
 - **An engine that ends by itself is noticed.** The supervisor ends when the engine does, and the app asks about the supervisor each time the interface asks for the status. The status then says "failed", not "running".
 - **What the engine reaches when it starts.** Left alone, with no model in use, it tries one address, `models.opencode.ai` on port 443, to fetch a model list; seen in the sandbox, which refused it. The app switches that off with `OPENCODE_DISABLE_MODELS_FETCH=1`, because the app reaches the network only where the user chose it. With the setting on, the sandbox reported no attempt at all, and the engine started and answered the same. Whether the model list is ever fetched, and when the user is asked, is for Joshua (see "Waiting on Joshua"). Nothing was added to the network list.
 - **Tests that start the engine run inside the sandbox**, on this machine, in about two seconds.
-- **Dependencies.** `getrandom` 0.3.4, `serde` 1.0.230 and `serde_json` 1.0.157 are now named in `src-tauri/Cargo.toml`. All three were already part of the app through Tauri, at these versions, with licenses already on the allowed list.
+- **Dependencies.** `serde` 1.0.230 and `serde_json` 1.0.157 are now named in `src-tauri/Cargo.toml`. Both were already part of the app through Tauri, at these versions, with licenses already on the allowed list. (`getrandom` was named too until D42 made it unnecessary.)
 - **What the interface is told:** a command `engine_status` returns the state, the version and, after a failure, the reason. A test holds it to those three fields.
 
 ## D41. Refusing the wrong engine version, and how the interface asks the backend (2026-12-23, task T0.2-03)
@@ -407,3 +407,28 @@ All decided by Joshua on 2026-12-23, after reading the task list for stage 0.2.
   3. Call `window.__TAURI_INTERNALS__.invoke` directly. That is the function the library itself calls. Tauri gives it to every page of the app whatever the settings say.
   - The agent chose the third, in one function, `readEngineStatus` in `src/engine.tsx`. No setting changed and no capability was added: the app's settings still grant the interface none of Tauri's own features, only the app's own command. The cost: the name is Tauri's internal one and could change in a later Tauri version. Tauri is pinned exactly, and the UI test of the real app fails if the call stops working.
   - If Joshua prefers the library, it is one allow rule and a small change. It is listed under "Waiting on Joshua" as not urgent.
+
+## D42. How the engine's password stays private (2026-12-23, task T0.2-04)
+
+What engine 2.6.6 offers, found by trial:
+
+- It protects everything under `/api/` with HTTP Basic: user name `opencode` and a password. Without the password, or with a wrong one, it answers 401.
+- **Left alone it makes a new password at every start and prints it once**, on its standard output, as the line `server password <value>`. It writes that password to none of its files.
+- **Given a password** in the setting `OPENCODE_SERVER_PASSWORD` it uses that one and prints none. That password is not written to its files either.
+- **The pairing flow** (`POST /api/pair`) needs the password first. It answers with a single-use code that lasts 300 seconds, for handing access to another program such as a browser. The app is the engine's only client and already holds the password, so it has no use for pairing. It is not used.
+
+What the app does:
+
+- **The engine makes its own password.** The supervisor reads what the engine prints, passes the one password line to the app, and throws the rest away. Only the supervisor can read the engine's output, and only the app can read the supervisor's. So the password is in the memory of three programs (the engine, the supervisor for a moment, the app) and nowhere else: no file, no log, no setting, no command line, no environment.
+- **Why not hand the engine a password, as T0.2-02 first did.** A program's environment can be read by other programs of the same user, and the engine hands its environment to every command it runs, which later means commands that agents run. The engine offered a way to avoid both, so the app takes it. The supervisor also removes `OPENCODE_SERVER_PASSWORD` and `OPENCODE_PASSWORD` from what the engine inherits, in case the user has one set.
+- **A new password at every start.** A test shows the old one stops working.
+- **Errors.** The password is held in a type that prints as `<hidden>` and gives its value only to the code that builds a request. No message the app writes is built from it. The interface is never given it: the status it receives has three fields and a test holds it to those.
+
+The tests, with the real engine: a request with no password or a wrong one gets 401 on three paths; after a start, a request and a stop the password is in no file under the app's folders, including the engine's log and database; and, in the GitHub runs on macOS, what the operating system shows other programs about the engine and the supervisor (their command lines and environments) does not hold it.
+
+What the app cannot close:
+
+- **A program running as the same user that is allowed to read another program's memory** can find the password in any of the three programs. Nothing an app can do prevents that; the operating system decides who may.
+- **The engine itself is open to every program on this machine that knows the password**, and only to those. It listens on 127.0.0.1, so other machines cannot reach it, but other programs of other users on the same machine can reach the port. They get 401 without the password.
+- **The port accepts plain HTTP.** Traffic between the app and the engine stays inside the machine. A program able to watch this machine's internal traffic, which needs administrator rights, could read the password from a request.
+- Not checked on Windows: what other programs can see of the two processes. The design is the same there, and nothing is put on a command line or in an environment on either system. The other tests run on both.

@@ -55,6 +55,13 @@ impl Secret {
         Self(value)
     }
 
+    /// Whether the value appears in this data. Lets a check look for the
+    /// secret without ever being handed it. An empty secret is never found.
+    pub fn is_in(&self, data: &[u8]) -> bool {
+        let value = self.0.as_bytes();
+        !value.is_empty() && data.windows(value.len()).any(|window| window == value)
+    }
+
     /// The value itself. Use it only to send it to the engine.
     fn reveal(&self) -> &str {
         &self.0
@@ -116,10 +123,16 @@ fn engine_folders(home: &Path) -> [(&'static str, PathBuf); 4] {
     ]
 }
 
-/// Everything the engine is told through its environment.
-fn engine_environment(home: &Path, password: &str) -> Vec<(&'static str, OsString)> {
+/// Settings that could hand the engine a password. The engine makes its
+/// own (see `start_supervisor`), so one found in the app's own environment
+/// is taken away before the engine starts.
+const SETTINGS_KEPT_FROM_THE_ENGINE: [&str; 2] = ["OPENCODE_SERVER_PASSWORD", "OPENCODE_PASSWORD"];
+
+/// Everything the engine is told through its environment. No secret is
+/// among it: other programs can read a program's environment, and the
+/// engine hands its own environment to every command it runs.
+fn engine_environment(home: &Path) -> Vec<(&'static str, OsString)> {
     let mut settings: Vec<(&'static str, OsString)> = vec![
-        ("OPENCODE_SERVER_PASSWORD", password.into()),
         // The engine version is pinned. It must not replace itself.
         ("OPENCODE_DISABLE_AUTOUPDATE", "1".into()),
         // Left alone, the engine fetches a model list from models.opencode.ai
@@ -131,6 +144,13 @@ fn engine_environment(home: &Path, password: &str) -> Vec<(&'static str, OsStrin
         settings.push((name, folder.into()));
     }
     settings
+}
+
+/// The password in a line the engine printed, if it is the line that
+/// carries one. The engine prints "server password <value>" when it starts.
+fn password_in(line: &str) -> Option<&str> {
+    let value = line.trim_end().strip_prefix("server password ")?;
+    (!value.is_empty() && !value.contains(char::is_whitespace)).then_some(value)
 }
 
 /// The folder the engine works in until a session names a project.
@@ -146,17 +166,6 @@ pub fn free_port() -> Result<u16, String> {
         .map_err(|error| format!("no free port could be found: {error}"))
 }
 
-/// A new password for the engine: 32 bytes from the operating system's
-/// random source, written as 64 hexadecimal digits.
-fn new_password() -> Result<Secret, String> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes)
-        .map_err(|error| format!("the system gave no random numbers: {error}"))?;
-    Ok(Secret::new(
-        bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
-    ))
-}
-
 /// Stops a console window from opening beside the app on Windows.
 fn without_a_window(command: &mut Command) {
     #[cfg(windows)]
@@ -169,14 +178,15 @@ fn without_a_window(command: &mut Command) {
     let _ = command;
 }
 
-/// Starts the supervisor, which starts the engine. The password goes down
-/// the line the supervisor reads, not on its command line, where other
-/// programs could see it.
-pub fn start_supervisor(
-    settings: &EngineSettings,
-    port: u16,
-    password: &Secret,
-) -> Result<Child, String> {
+/// Starts the supervisor, which starts the engine, and returns it with the
+/// engine's password.
+///
+/// The engine makes a new password every time it starts and prints it once.
+/// Only the supervisor can read what the engine prints, and only the app
+/// can read what the supervisor prints, so the password travels over two
+/// private lines and is never in a file, on a command line or in an
+/// environment (decision D42).
+pub fn start_supervisor(settings: &EngineSettings, port: u16) -> Result<(Child, Secret), String> {
     if !settings.program.is_file() {
         return Err(format!(
             "the engine program is missing: {}",
@@ -198,7 +208,7 @@ pub fn start_supervisor(
         .arg(&settings.home)
         .arg(port.to_string())
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null());
     if let Some(user) = &settings.pretend_user_home {
         fs::create_dir_all(user)
@@ -212,24 +222,31 @@ pub fn start_supervisor(
     let mut supervisor = command
         .spawn()
         .map_err(|error| format!("the engine's supervisor could not start: {error}"))?;
-    let sent = supervisor
-        .stdin
-        .as_mut()
-        .ok_or_else(|| "the supervisor has no line to read".to_owned())
-        .and_then(|line| {
-            writeln!(line, "{}", password.reveal())
-                .and_then(|()| line.flush())
-                .map_err(|error| format!("the supervisor did not take its start message: {error}"))
-        });
-    if let Err(problem) = sent {
+
+    // The supervisor prints one line, the password, and then nothing more.
+    let Some(output) = supervisor.stdout.take() else {
         stop_supervisor(&mut supervisor);
-        return Err(problem);
+        return Err("the engine's supervisor has no line to answer on".to_owned());
+    };
+    let (answer, answered) = mpsc::channel();
+    thread::spawn(move || {
+        let mut line = String::new();
+        let _ = BufReader::new(output).read_line(&mut line);
+        let _ = answer.send(line);
+    });
+    let line = answered.recv_timeout(START_LIMIT).unwrap_or_default();
+    let password = line.trim_end();
+    if password.is_empty() {
+        stop_supervisor(&mut supervisor);
+        return Err(
+            "the engine did not start, or did not protect itself with a password".to_owned(),
+        );
     }
-    Ok(supervisor)
+    Ok((supervisor, Secret::new(password.to_owned())))
 }
 
 /// Closes the line to the supervisor and waits for it to stop the engine.
-fn stop_supervisor(supervisor: &mut Child) {
+pub fn stop_supervisor(supervisor: &mut Child) {
     drop(supervisor.stdin.take());
     let limit = Instant::now() + STOP_LIMIT;
     loop {
@@ -258,35 +275,51 @@ pub fn run_as_supervisor_if_asked() -> bool {
     std::process::exit(code);
 }
 
-/// The supervisor's whole job: start the engine, wait for the line from the
-/// app to close, stop the engine. Prints nothing, so nothing can leak.
+/// The supervisor's whole job: start the engine, pass its password to the
+/// app, wait for the line from the app to close, stop the engine. Apart
+/// from that one line to the app it prints nothing.
 fn supervise(program: &Path, home: &Path, port: &OsString) -> i32 {
-    let mut line = BufReader::new(std::io::stdin());
-    let mut password = String::new();
-    if line.read_line(&mut password).is_err() || password.trim().is_empty() {
-        return 2;
-    }
-
     let mut command = Command::new(program);
     command
         .args(["serve", "--hostname", "127.0.0.1", "--port"])
         .arg(port)
         .current_dir(working_folder(home))
-        .envs(engine_environment(home, password.trim()))
+        .envs(engine_environment(home))
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    for name in SETTINGS_KEPT_FROM_THE_ENGINE {
+        command.env_remove(name);
+    }
     without_a_window(&mut command);
     let Ok(mut engine) = command.spawn() else {
         return 3;
     };
 
-    // Reading returns only when the app sends more, which it never does, or
-    // when the line closes.
+    // Everything the engine prints is read here and thrown away, except the
+    // one line with its password, which goes to the app and nowhere else.
+    if let Some(printed) = engine.stdout.take() {
+        thread::spawn(move || {
+            let mut to_the_app = Some(std::io::stdout());
+            for line in BufReader::new(printed).lines() {
+                let Ok(line) = line else { break };
+                let Some(password) = password_in(&line) else {
+                    continue;
+                };
+                // Sent once. The line to the app then closes.
+                if let Some(mut out) = to_the_app.take() {
+                    let _ = writeln!(out, "{password}").and_then(|()| out.flush());
+                }
+            }
+        });
+    }
+
+    // Reading returns only when the app sends something, which it never
+    // does, or when the line closes.
     let (closed, line_closed) = mpsc::channel();
     thread::spawn(move || {
         let mut rest = Vec::new();
-        let _ = line.read_to_end(&mut rest);
+        let _ = std::io::stdin().read_to_end(&mut rest);
         let _ = closed.send(());
     });
 
@@ -465,8 +498,7 @@ impl Engine {
         port: u16,
         required: &str,
     ) -> Result<Self, String> {
-        let password = new_password()?;
-        let mut supervisor = start_supervisor(settings, port, &password)?;
+        let (mut supervisor, password) = start_supervisor(settings, port)?;
         // The version is checked before an engine is handed to anyone, so
         // nothing can start a session on the wrong one.
         let checked = wait_until_it_answers(port, &password, &mut supervisor).and_then(|found| {
@@ -613,16 +645,29 @@ mod tests {
     }
 
     #[test]
-    fn each_new_password_is_long_and_different() {
-        let first = new_password().expect("a password");
-        let second = new_password().expect("a password");
+    fn the_password_is_read_from_the_engines_own_line_and_nothing_else() {
+        assert_eq!(
+            password_in("server password abc-DEF_123"),
+            Some("abc-DEF_123")
+        );
+        assert_eq!(password_in("server password abc\r"), Some("abc"));
 
-        assert_eq!(first.reveal().len(), 64);
-        assert!(first
-            .reveal()
-            .chars()
-            .all(|digit| digit.is_ascii_hexdigit()));
-        assert_ne!(first.reveal(), second.reveal());
+        assert_eq!(password_in("server listening on http://127.0.0.1:1"), None);
+        assert_eq!(password_in("server password "), None);
+        assert_eq!(password_in("server password two words"), None);
+        assert_eq!(password_in("the server password abc"), None);
+        assert_eq!(password_in(""), None);
+    }
+
+    #[test]
+    fn a_secret_can_be_looked_for_without_being_shown() {
+        let secret = Secret::new("do-not-show-this".to_owned());
+
+        assert!(secret.is_in(b"before do-not-show-this after"));
+        assert!(!secret.is_in(b"do-not-show-thi"));
+        assert!(!secret.is_in(b""));
+        // An empty secret is found nowhere, so a check cannot pass by accident.
+        assert!(!Secret::new(String::new()).is_in(b"anything"));
     }
 
     #[test]
@@ -637,8 +682,7 @@ mod tests {
 
     #[test]
     fn the_engine_is_told_not_to_reach_the_network_by_itself() {
-        let secret = Secret::new("do-not-show-this".to_owned());
-        let settings = engine_environment(Path::new("home"), secret.reveal());
+        let settings = engine_environment(Path::new("home"));
         let value_of = |name: &str| {
             settings
                 .iter()
@@ -656,13 +700,23 @@ mod tests {
             value_of("OPENCODE_DISABLE_AUTOUPDATE").as_deref(),
             Some("1")
         );
-        assert_eq!(
-            value_of("OPENCODE_SERVER_PASSWORD").as_deref(),
-            Some("do-not-show-this")
-        );
         for (name, _) in engine_folders(Path::new("home")) {
             assert!(value_of(name).is_some(), "{name}");
         }
+    }
+
+    #[test]
+    fn no_password_is_ever_put_in_the_engines_environment() {
+        // The engine makes its own. One handed over in the environment could
+        // be read by other programs, and by every command the engine runs.
+        for (name, _) in engine_environment(Path::new("home")) {
+            assert!(!name.contains("PASSWORD"), "{name}");
+        }
+        // One the user happens to have set is taken away, not passed on.
+        assert_eq!(
+            SETTINGS_KEPT_FROM_THE_ENGINE,
+            ["OPENCODE_SERVER_PASSWORD", "OPENCODE_PASSWORD"]
+        );
     }
 
     #[test]
