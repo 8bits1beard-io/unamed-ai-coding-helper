@@ -27,6 +27,8 @@ import { engineFor, placeEngine } from "../engine.ts";
 import {
   APP_PERMISSIONS,
   ENGINE_SWITCHES,
+  STAND_IN_AGENTS,
+  appSettingsFor,
   STAND_IN_MARKER,
   STAND_IN_MODELS,
   STAND_IN_PROVIDER,
@@ -335,6 +337,25 @@ test(
     }
   },
 );
+
+test("the settings for two agents are the ones the app writes, and let nothing through", () => {
+  // The Rust code is held to the same file by a test of its own.
+  const written: unknown = JSON.parse(
+    readFileSync("src-tauri/tests/fixtures/settings-two-agents.json", "utf8"),
+  );
+  const settings = appSettingsFor(STAND_IN_AGENTS);
+
+  expect(settings).toEqual(written);
+  expect(JSON.stringify(written)).not.toContain("allow");
+  // Each agent has its own model and its own rule to ask.
+  expect(settings.agents?.first?.model).toBe("standin/alpha");
+  expect(settings.agents?.second?.model).toBe("standin/beta");
+  for (const agent of Object.values(settings.agents ?? {})) {
+    expect(agent.permissions).toEqual([
+      { action: "*", resource: "*", effect: "ask" },
+    ]);
+  }
+});
 
 test("the engine's switches are the same ones the app sets", () => {
   // The app sets them in Rust. This list is used by the tests that run the
