@@ -139,6 +139,16 @@ fn engine_environment(home: &Path) -> Vec<(&'static str, OsString)> {
         // every time it starts. The app reaches the network only where the
         // user chose it, so that is off (decision D40).
         ("OPENCODE_DISABLE_MODELS_FETCH", "1".into()),
+        // Left alone, the engine offers models hosted by its makers, which
+        // need no key. A prompt sent to one goes to their servers. The app
+        // offers only the providers the user set up.
+        ("OPENCODE_DISABLE_FREE_MODELS", "1".into()),
+        // Left alone, the engine reads the user's own Claude Code files, the
+        // instructions in ~/.claude/CLAUDE.md and the skills beside them, and
+        // sends them to the model (seen on 2026-12-23, decision D43). The
+        // app's agents get only what the user gives them in the app.
+        ("OPENCODE_DISABLE_CLAUDE_CODE_PROMPT", "1".into()),
+        ("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS", "1".into()),
     ];
     for (name, folder) in engine_folders(home) {
         settings.push((name, folder.into()));
@@ -700,6 +710,15 @@ mod tests {
             value_of("OPENCODE_DISABLE_AUTOUPDATE").as_deref(),
             Some("1")
         );
+        // No models that send prompts to the engine's makers, and none of
+        // the user's own Claude Code files sent to a model.
+        for name in [
+            "OPENCODE_DISABLE_FREE_MODELS",
+            "OPENCODE_DISABLE_CLAUDE_CODE_PROMPT",
+            "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS",
+        ] {
+            assert_eq!(value_of(name).as_deref(), Some("1"), "{name}");
+        }
         for (name, _) in engine_folders(Path::new("home")) {
             assert!(value_of(name).is_some(), "{name}");
         }

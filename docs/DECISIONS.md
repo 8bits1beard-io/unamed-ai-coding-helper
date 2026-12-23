@@ -432,3 +432,20 @@ What the app cannot close:
 - **The engine itself is open to every program on this machine that knows the password**, and only to those. It listens on 127.0.0.1, so other machines cannot reach it, but other programs of other users on the same machine can reach the port. They get 401 without the password.
 - **The port accepts plain HTTP.** Traffic between the app and the engine stays inside the machine. A program able to watch this machine's internal traffic, which needs administrator rights, could read the password from a request.
 - Not checked on Windows: what other programs can see of the two processes. The design is the same there, and nothing is put on a command line or in an environment on either system. The other tests run on both.
+
+## D43. The stand-in model, and three more things the engine does when left alone (2026-12-23, task T0.2-05)
+
+The stand-in:
+
+- **The interface.** Engine 2.6.6 accepts a provider the user adds in its settings file, under `provider`, with `npm` set to `@ai-sdk/openai-compatible`, a `baseURL`, and a list of `models`, each with a `cost` (dollars for a million tokens, `input` and `output`) and a `limit`. It then sends `POST <baseURL>/chat/completions` and reads the reply as server-sent events, with the token counts in a last event. That provider code is inside the engine program; nothing was downloaded.
+- **What the stand-in is.** `scripts/test-support/stand-in-model.ts`: a small server on 127.0.0.1 that offers two models, `standin/alpha` and `standin/beta`. Each streams its own fixed reply in six pieces and reports its own token counts, and the test settings give each its own price. It keeps a record of every request, so a test can see exactly what the engine sent a model.
+- **It is for tests only.** A test fails if the app's source, the backend's settings or the built interface refer to it.
+- **Shown:** the real engine, pointed at the stand-in, completes a request on each model with no network: in the sandbox, with no refused request reported. The engine sends two requests for a first message: one to answer it and one to give the conversation a title.
+- For now the tests reach the engine as a command (`opencode run --standalone`). T0.2-06 replaces that with the client and the app's own engine.
+
+Found with it, and fixed, because the stand-in shows what the engine sends:
+
+- **Left alone, the engine sends the user's own Claude Code files to the model.** With a pretend home folder holding `~/.claude/CLAUDE.md` and a skill under `~/.claude/skills/`, both turned up in the request. The app now sets `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT=1` and `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1`, and a test with marked files checks that nothing from them reaches the model. The app's agents get only what the user gives them in the app. No prompt had been sent by any merged version of the app before this.
+- **Left alone, the engine offers ten models hosted by its makers that need no key** (the `opencode/...` models). A prompt sent to one would go to their servers. The app sets `OPENCODE_DISABLE_FREE_MODELS=1`; the engine then lists only the providers in its settings.
+- The app now sets five switches on the engine. One list in the Rust code, one in the test support, and a test that fails if they differ.
+- Still to look at in T0.2-07: the engine also watches for `AGENTS.md` and `CLAUDE.md` in the folder it works in. For a project folder that is expected. The folder the app starts it in is the app's own and holds neither.

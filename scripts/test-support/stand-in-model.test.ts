@@ -1,0 +1,315 @@
+// Copyright (C) 2026 Joshua Walderbach
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
+
+// The stand-in model plays the part of two models for the tests, so they
+// are free, repeatable and need no key or network (task T0.2-05). These
+// tests check the stand-in itself, that the real engine can use it, and
+// that it is not part of the app.
+
+import { execFile } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { promisify } from "node:util";
+import { afterEach, expect, test } from "vitest";
+import { engineFor, placeEngine } from "../engine.ts";
+import {
+  ENGINE_SWITCHES,
+  STAND_IN_MARKER,
+  STAND_IN_MODELS,
+  STAND_IN_PROVIDER,
+  type StandIn,
+  engineEnvironment,
+  engineSettingsFor,
+  startStandIn,
+} from "./stand-in-model.ts";
+
+const run = promisify(execFile);
+
+const standIns: StandIn[] = [];
+const folders: string[] = [];
+
+async function standIn(): Promise<StandIn> {
+  const started = await startStandIn();
+  standIns.push(started);
+  return started;
+}
+
+function scratchFolder(): string {
+  const folder = mkdtempSync(join(tmpdir(), "stand-in-test-"));
+  folders.push(folder);
+  return folder;
+}
+
+afterEach(async () => {
+  for (const started of standIns.splice(0)) {
+    await started.stop();
+  }
+  for (const folder of folders.splice(0)) {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+/** Asks the stand-in the way an OpenAI-compatible client does. */
+function ask(url: string, model: string): Promise<Response> {
+  return fetch(`${url}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model,
+      stream: true,
+      messages: [{ role: "user", content: "Say hello." }],
+    }),
+  });
+}
+
+/** The data of every event in a streamed reply, in order. */
+function events(text: string): string[] {
+  return text
+    .split("\n\n")
+    .filter((event) => event.startsWith("data: "))
+    .map((event) => event.slice("data: ".length));
+}
+
+test("the stand-in offers two models with different replies, token counts and prices", () => {
+  const { alpha, beta } = STAND_IN_MODELS;
+
+  expect(alpha.pieces.join("")).not.toBe(beta.pieces.join(""));
+  expect(alpha.tokens).not.toEqual(beta.tokens);
+  expect(alpha.price).not.toEqual(beta.price);
+  for (const model of [alpha, beta]) {
+    expect(model.pieces.length).toBeGreaterThan(2);
+    expect(model.tokens.input).toBeGreaterThan(0);
+    expect(model.tokens.output).toBeGreaterThan(0);
+    expect(model.price.input).toBeGreaterThan(0);
+    expect(model.price.output).toBeGreaterThan(0);
+  }
+});
+
+test("the stand-in streams its reply in several pieces and then reports token counts", async () => {
+  const { url } = await standIn();
+
+  const response = await ask(url, "alpha");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toContain("text/event-stream");
+
+  const all = events(await response.text());
+  expect(all.at(-1)).toBe("[DONE]");
+  const chunks = all.slice(0, -1).map(
+    (data) =>
+      JSON.parse(data) as {
+        model: string;
+        choices: { delta: { content?: string }; finish_reason?: string }[];
+        usage?: { prompt_tokens: number; completion_tokens: number };
+      },
+  );
+
+  const pieces = chunks
+    .map((chunk) => chunk.choices[0]?.delta.content ?? "")
+    .filter((piece) => piece !== "");
+  expect(pieces).toEqual(STAND_IN_MODELS.alpha.pieces);
+  expect(chunks.every((chunk) => chunk.model === "alpha")).toBe(true);
+  expect(
+    chunks.some((chunk) => chunk.choices[0]?.finish_reason === "stop"),
+  ).toBe(true);
+  expect(chunks.at(-1)?.usage).toMatchObject({
+    prompt_tokens: STAND_IN_MODELS.alpha.tokens.input,
+    completion_tokens: STAND_IN_MODELS.alpha.tokens.output,
+  });
+});
+
+test("the stand-in keeps a record of what it was asked", async () => {
+  const started = await standIn();
+
+  await (await ask(started.url, "beta")).text();
+
+  expect(started.requests).toHaveLength(1);
+  expect(started.requests[0].model).toBe("beta");
+  expect(started.requests[0].body).toContain("Say hello.");
+});
+
+test("the stand-in refuses a model it does not offer, and anything but a chat request", async () => {
+  const { url } = await standIn();
+
+  expect((await ask(url, "gamma")).status).toBe(404);
+  expect((await fetch(`${url}/embeddings`, { method: "POST" })).status).toBe(
+    404,
+  );
+});
+
+test("the stand-in listens on this machine's own address only", async () => {
+  const { url } = await standIn();
+
+  expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
+});
+
+test("the engine settings name the stand-in's two models and give each its price", () => {
+  const settings = engineSettingsFor("http://127.0.0.1:1/v1");
+  const provider = settings.provider[STAND_IN_PROVIDER];
+
+  expect(provider.options.baseURL).toBe("http://127.0.0.1:1/v1");
+  expect(Object.keys(provider.models)).toEqual(["alpha", "beta"]);
+  expect(provider.models.alpha.cost).toEqual(STAND_IN_MODELS.alpha.price);
+  expect(provider.models.beta.cost).toEqual(STAND_IN_MODELS.beta.price);
+  // Nothing in the settings grants a permission.
+  expect(JSON.stringify(settings)).not.toContain("allow");
+});
+
+/** Runs the real engine once, as a command, against the stand-in. */
+async function engineReply(
+  started: StandIn,
+  model: string,
+  folder: string,
+): Promise<string> {
+  const engine = engineFor(process.platform, process.arch);
+  expect(placeEngine(engine, process.cwd())).toBeNull();
+
+  const home = join(folder, "engine");
+  const user = join(folder, "user");
+  const environment = engineEnvironment(home, user);
+  mkdirSync(join(home, "work"), { recursive: true });
+  mkdirSync(join(environment.XDG_CONFIG_HOME, "opencode"), { recursive: true });
+  writeFileSync(
+    join(environment.XDG_CONFIG_HOME, "opencode", "opencode.json"),
+    JSON.stringify(engineSettingsFor(started.url)),
+  );
+
+  const { stdout } = await run(
+    join(process.cwd(), engine?.destination ?? ""),
+    [
+      "run",
+      "--standalone",
+      "-m",
+      `${STAND_IN_PROVIDER}/${model}`,
+      "Say hello.",
+    ],
+    {
+      cwd: join(home, "work"),
+      env: { ...process.env, ...environment },
+      timeout: 90_000,
+    },
+  );
+  return stdout;
+}
+
+test(
+  "the real engine, pointed at the stand-in, completes a request on each model",
+  { timeout: 240_000 },
+  async () => {
+    const started = await standIn();
+    const folder = scratchFolder();
+
+    for (const name of ["alpha", "beta"] as const) {
+      const printed = await engineReply(started, name, join(folder, name));
+
+      expect(printed).toContain(STAND_IN_MODELS[name].pieces.join(""));
+      expect(started.requests.some((request) => request.model === name)).toBe(
+        true,
+      );
+    }
+    // The engine asked for no model but the two it was given.
+    const asked = new Set(started.requests.map((request) => request.model));
+    expect([...asked].sort()).toEqual(["alpha", "beta"]);
+  },
+);
+
+test(
+  "the engine sends a model nothing from the user's own Claude Code or OpenCode files",
+  { timeout: 120_000 },
+  async () => {
+    const started = await standIn();
+    const folder = scratchFolder();
+
+    // A pretend home with the files the engine would pick up if left alone.
+    // Seen on 2026-12-23: without the switches, the first two reach the model.
+    const user = join(folder, "user");
+    mkdirSync(join(user, ".claude", "skills", "marked"), { recursive: true });
+    mkdirSync(join(user, ".config", "opencode"), { recursive: true });
+    writeFileSync(
+      join(user, ".claude", "CLAUDE.md"),
+      "MARKER-CLAUDE-PROMPT follow this\n",
+    );
+    writeFileSync(
+      join(user, ".claude", "skills", "marked", "SKILL.md"),
+      "---\nname: marked\ndescription: MARKER-CLAUDE-SKILL a skill\n---\nbody\n",
+    );
+    writeFileSync(
+      join(user, ".config", "opencode", "AGENTS.md"),
+      "MARKER-USER-OPENCODE\n",
+    );
+
+    await engineReply(started, "alpha", folder);
+
+    expect(started.requests.length).toBeGreaterThan(0);
+    for (const request of started.requests) {
+      expect(request.body).not.toContain("MARKER-");
+    }
+  },
+);
+
+test("the engine's switches are the same ones the app sets", () => {
+  // The app sets them in Rust. This list is used by the tests that run the
+  // engine as a command. The two must not drift apart.
+  const rust = readFileSync("src-tauri/src/engine.rs", "utf8");
+  const inTheApp = [
+    ...rust.matchAll(/\("(OPENCODE_[A-Z_]+)", "1"\.into\(\)\)/g),
+  ]
+    .map((match) => match[1])
+    .sort();
+
+  expect(inTheApp).toEqual([...ENGINE_SWITCHES].sort());
+  expect(inTheApp).toEqual([
+    "OPENCODE_DISABLE_AUTOUPDATE",
+    "OPENCODE_DISABLE_CLAUDE_CODE_PROMPT",
+    "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS",
+    "OPENCODE_DISABLE_FREE_MODELS",
+    "OPENCODE_DISABLE_MODELS_FETCH",
+  ]);
+});
+
+/** Every file under a folder, however deep. */
+function filesUnder(folder: string): string[] {
+  return readdirSync(folder).flatMap((name) => {
+    const path = join(folder, name);
+    return statSync(path).isDirectory() ? filesUnder(path) : [path];
+  });
+}
+
+test("the app does not contain the stand-in", () => {
+  // Nothing in the interface's source reaches into the test support folder.
+  for (const file of filesUnder("src")) {
+    expect(readFileSync(file, "utf8"), file).not.toContain("test-support");
+  }
+  // Nothing in the backend's source or settings names it.
+  for (const file of [
+    ...filesUnder("src-tauri/src"),
+    "src-tauri/tauri.conf.json",
+    "src-tauri/Cargo.toml",
+    "src-tauri/build.rs",
+  ]) {
+    const text = readFileSync(file, "utf8");
+    expect(text, file).not.toContain("test-support");
+    expect(text, file).not.toContain("stand-in-model");
+  }
+  // The built interface, which is what ships, does not hold it. The GitHub
+  // runs always build before testing; there this part must not be skipped.
+  if (process.env.CI !== undefined) {
+    expect(existsSync("dist"), "the interface was not built").toBe(true);
+  }
+  if (existsSync("dist")) {
+    for (const file of filesUnder("dist")) {
+      expect(readFileSync(file, "utf8"), file).not.toContain(STAND_IN_MARKER);
+    }
+  }
+});

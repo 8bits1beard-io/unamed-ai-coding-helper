@@ -85,7 +85,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Checks:
   - The tests pass on both systems.
   - What is and is not possible is written down plainly, including any way the secret could still be seen that the engine does not let the app close.
-- Status: done in its pull request (D42). The pairing flow turned out to be for other clients and is not used.
+- Status: done, pull request 21 (D42). The pairing flow turned out to be for other clients and is not used.
 
 ### T0.2-05 A stand-in model for the tests
 
@@ -97,7 +97,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Checks:
   - The engine, pointed at the stand-in, completes one request with no network access.
   - If engine 2.6.6 cannot be pointed at a local model at all, stop and tell Joshua. The fallback is tests that use a real model and a key, which changes where and how often they can run.
-- Status: open
+- Status: done in its pull request (D43). The interface is OpenAI-compatible chat completions.
 
 ### T0.2-06 Send a prompt and receive the streamed reply
 
