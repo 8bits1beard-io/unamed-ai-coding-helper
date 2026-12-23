@@ -157,6 +157,30 @@ fn engine_environment(home: &Path) -> Vec<(&'static str, OsString)> {
     settings
 }
 
+/// The engine's settings file, as the app writes it before every start.
+/// Left to itself the engine lets an agent run a shell command without
+/// asking (decision D9), so the one thing written here is the rule that
+/// everything is asked about. The app writes no rule that lets anything
+/// through (spec rule "Safe by default").
+pub const ENGINE_SETTINGS: &str =
+    r#"{"permissions":[{"action":"*","resource":"*","effect":"ask"}]}"#;
+
+/// Where the engine looks for its settings file.
+fn settings_file(home: &Path) -> PathBuf {
+    home.join("config").join("opencode").join("opencode.json")
+}
+
+/// Writes the engine's settings file, replacing whatever was there.
+fn write_engine_settings(home: &Path) -> Result<(), String> {
+    let file = settings_file(home);
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)
+            .map_err(|error| format!("could not make {}: {error}", folder.display()))?;
+    }
+    fs::write(&file, ENGINE_SETTINGS)
+        .map_err(|error| format!("could not write {}: {error}", file.display()))
+}
+
 /// The password in a line the engine printed, if it is the line that
 /// carries one. The engine prints "server password <value>" when it starts.
 fn password_in(line: &str) -> Option<&str> {
@@ -211,6 +235,8 @@ pub fn start_supervisor(settings: &EngineSettings, port: u16) -> Result<(Child, 
     let work = working_folder(&settings.home);
     fs::create_dir_all(&work)
         .map_err(|error| format!("could not make {}: {error}", work.display()))?;
+    // The engine must never start without the app's own rules.
+    write_engine_settings(&settings.home)?;
 
     let mut command = Command::new(&settings.supervisor);
     command
@@ -877,6 +903,19 @@ mod tests {
         for (name, _) in engine_folders(Path::new("home")) {
             assert!(value_of(name).is_some(), "{name}");
         }
+    }
+
+    #[test]
+    fn the_engines_settings_ask_about_everything_and_let_nothing_through() {
+        assert!(ENGINE_SETTINGS.contains(r#""action":"*","resource":"*","effect":"ask""#));
+        assert!(!ENGINE_SETTINGS.contains("allow"));
+        assert!(settings_file(Path::new("home")).starts_with(
+            engine_folders(Path::new("home"))
+                .iter()
+                .find(|(name, _)| *name == "XDG_CONFIG_HOME")
+                .map(|(_, folder)| folder.clone())
+                .expect("the settings folder is one of the engine's folders")
+        ));
     }
 
     #[test]

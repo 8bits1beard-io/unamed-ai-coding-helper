@@ -6,7 +6,7 @@
 // 0.2, third point), with the real engine and the stand-in model. Nothing
 // here reaches the network.
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -33,21 +33,27 @@ afterEach(async () => {
 });
 
 /** The real engine, pointed at a stand-in model that behaves as asked. */
-async function engineWithStandIn(options: StandInOptions = {}) {
+async function engineWithStandIn(
+  options: StandInOptions = {},
+  change: (settings: object) => object = (settings) => settings,
+) {
   const folder = mkdtempSync(join(tmpdir(), "conversation-test-"));
   cleanUps.push(() =>
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 }),
   );
   const standIn = await startStandIn(options);
   cleanUps.push(() => standIn.stop());
-  const engine = await startTestEngine(folder, engineSettingsFor(standIn.url));
+  const engine = await startTestEngine(
+    folder,
+    change(engineSettingsFor(standIn.url)),
+  );
   cleanUps.push(() => engine.stop());
 
   const connection = connectToEngine({
     baseUrl: engine.baseUrl,
     headers: { authorization: engine.authorization },
   });
-  return { connection, standIn };
+  return { connection, standIn, work: engine.work };
 }
 
 const alpha = { providerID: STAND_IN_PROVIDER, id: "alpha" };
@@ -128,6 +134,57 @@ test("a reply that stops half way is reported as an error, not as a reply", asyn
   await new Promise((resolve) => setTimeout(resolve, 15_000));
   expect(standIn.requests.length).toBe(asked);
 }, 240_000);
+
+/** What a model sends when it wants a file made by a shell command. */
+const makeAFile = {
+  name: "shell",
+  input: { command: "echo made > marker.txt", description: "Make a file." },
+};
+
+test("a command the model wants run is not run: the engine asks first, and the reply fails saying so", async () => {
+  // Spec rule "Safe by default". The engine is set up the way the app sets
+  // it up, and this screen has no way to give a permission.
+  const { connection, standIn, work } = await engineWithStandIn({
+    callTool: makeAFile,
+  });
+
+  const sessionID = await connection.startSession(alpha);
+  const outcome = await connection
+    .ask(sessionID, "Make the file.", () => {})
+    .then(
+      (reply) => ({ reply }),
+      (error: unknown) => ({ error }),
+    );
+
+  expect(outcome).not.toHaveProperty("reply");
+  const error = (outcome as { error: unknown }).error;
+  expect(error).toBeInstanceOf(ReplyFailed);
+  expect((error as ReplyFailed).message).toContain("permission");
+  expect((error as ReplyFailed).message).toContain("echo made > marker.txt");
+
+  // The session was stopped: the command never runs and the model is
+  // asked nothing more.
+  const asked = standIn.requests.length;
+  await new Promise((resolve) => setTimeout(resolve, 5_000));
+  expect(existsSync(join(work, "marker.txt"))).toBe(false);
+  expect(standIn.requests.length).toBe(asked);
+}, 120_000);
+
+test("left with its own rules, the engine runs the same command without asking", async () => {
+  // This is why the app writes its own rules (decision D9). It also shows
+  // that the test above fails for the right reason: the model's request is
+  // one the engine would otherwise carry out.
+  const { connection, work } = await engineWithStandIn(
+    { callTool: makeAFile },
+    (settings) => ({ ...settings, permissions: undefined }),
+  );
+
+  const sessionID = await connection.startSession(alpha);
+  const reply = await connection.ask(sessionID, "Make the file.", () => {});
+
+  expect(reply).toBe(wholeReply);
+  expect(existsSync(join(work, "marker.txt"))).toBe(true);
+}, 120_000);
 
 test("a prompt for a session that does not exist is an error", async () => {
   const { connection } = await engineWithStandIn();

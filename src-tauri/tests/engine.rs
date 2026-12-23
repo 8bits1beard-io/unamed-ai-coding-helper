@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use app_lib::engine::{
     free_port, request, start_supervisor, stop_supervisor, wait_until_it_answers, Engine,
-    EngineSettings, Secret, ENGINE_VERSION,
+    EngineSettings, Secret, ENGINE_SETTINGS, ENGINE_VERSION,
 };
 use app_lib::relay::Relay;
 
@@ -123,6 +123,32 @@ fn started_by_the_backend_the_engine_answers_and_reports_the_pinned_version() {
     assert_eq!(engine.version(), ENGINE_VERSION);
 
     engine.stop();
+    fs::remove_dir_all(&folder).ok();
+}
+
+#[test]
+fn the_engine_starts_with_the_apps_own_rules_whatever_was_there_before() {
+    // Spec rule "Safe by default". A settings file left behind that allows
+    // everything must not survive a start.
+    let folder = scratch_folder("rules");
+    let file = settings(&folder)
+        .home
+        .join("config")
+        .join("opencode")
+        .join("opencode.json");
+    fs::create_dir_all(file.parent().expect("the file is in a folder")).expect("folder");
+    fs::write(
+        &file,
+        r#"{"permissions":[{"action":"*","resource":"*","effect":"allow"}]}"#,
+    )
+    .expect("the old file is written");
+
+    let mut engine = Engine::start(&settings(&folder)).expect("the engine starts");
+    let written = fs::read_to_string(&file).expect("the settings file is there");
+    engine.stop();
+
+    assert_eq!(written, ENGINE_SETTINGS);
+    assert!(!written.contains("allow"));
     fs::remove_dir_all(&folder).ok();
 }
 

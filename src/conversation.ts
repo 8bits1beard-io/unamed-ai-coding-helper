@@ -10,6 +10,10 @@
 // file turns the events of one prompt into three things a screen can show:
 // a piece of the reply, a new attempt, and the end, which is either the
 // whole reply or an error. A reply that broke off is never the first kind.
+//
+// Nothing here gives an agent a permission. When the engine asks whether
+// an agent may do something, the session is stopped and the reply fails
+// saying what was asked for (spec rule "Safe by default").
 
 import { OpenCode, type OpenCodeEvent } from "@opencode/client";
 
@@ -119,10 +123,13 @@ export function connectToEngine(connection: EngineConnection): Conversations {
     options: AskOptions = {},
   ): Promise<string> {
     const attempts = new Attempts();
-    let gaveUp = false;
+    // Set when the reply is given up while the engine is still at work.
+    const session = { stop: false };
     const giveUpAfter = (attempt: number) => {
       // The engine numbers the attempt it is about to make, from 2.
-      gaveUp = options.retries !== undefined && attempt - 1 > options.retries;
+      const gaveUp =
+        options.retries !== undefined && attempt - 1 > options.retries;
+      session.stop ||= gaveUp;
       return gaveUp;
     };
     const events = client.event.subscribe()[Symbol.asyncIterator]();
@@ -147,6 +154,7 @@ export function connectToEngine(connection: EngineConnection): Conversations {
           attempts,
           show,
           giveUpAfter,
+          session,
         );
         if (outcome !== undefined) {
           return outcome;
@@ -162,8 +170,8 @@ export function connectToEngine(connection: EngineConnection): Conversations {
         attempts.all(),
       );
     } finally {
-      if (gaveUp) {
-        // Stop the engine trying again for a reply nobody is waiting for.
+      if (session.stop) {
+        // Stop the engine working on a reply nobody is waiting for.
         await client.session.interrupt({ sessionID }).catch(() => {});
       }
       await events.return?.(undefined);
@@ -183,6 +191,7 @@ function read(
   attempts: Attempts,
   show: (event: ReplyEvent) => void,
   giveUpAfter: (attempt: number) => boolean,
+  session: { stop: boolean },
 ): string | undefined {
   if (!("data" in event) || !("sessionID" in event.data)) {
     return undefined;
@@ -217,6 +226,14 @@ function read(
         message: event.data.error.message,
       });
       return undefined;
+    case "permission.asked":
+      session.stop = true;
+      throw new ReplyFailed(
+        `The agent asked for permission to use "${event.data.action}" ` +
+          `(${event.data.resources.join(", ")}). Nothing here can give ` +
+          "that permission, so it was not done and the reply was stopped.",
+        attempts.all(),
+      );
     case "session.execution.succeeded":
       return attempts.all();
     case "session.execution.failed":

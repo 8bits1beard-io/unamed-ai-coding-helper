@@ -25,6 +25,7 @@ import { promisify } from "node:util";
 import { afterEach, expect, test } from "vitest";
 import { engineFor, placeEngine } from "../engine.ts";
 import {
+  APP_PERMISSIONS,
   ENGINE_SWITCHES,
   STAND_IN_MARKER,
   STAND_IN_MODELS,
@@ -142,6 +143,40 @@ test("the stand-in can stop half way through a reply, as a failing model would",
   expect(text).not.toContain(STAND_IN_MODELS.alpha.pieces[2]);
 });
 
+test("the stand-in can ask for a tool once, as a model that wants something done would", async () => {
+  const callTool = { name: "shell", input: { command: "echo hello" } };
+  const started = await startStandIn({ callTool });
+  standIns.push(started);
+  const request = (extra: object) =>
+    fetch(`${started.url}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "alpha", stream: true, ...extra }),
+    }).then((response) => response.text());
+  const user = { role: "user", content: "Say hello." };
+  const tools = [{ type: "function", function: { name: "shell" } }];
+
+  // Tools are on offer and none has answered: the tool is asked for.
+  const first = await request({ messages: [user], tools });
+  expect(first).toContain('"finish_reason":"tool_calls"');
+  expect(first).toContain('"name":"shell"');
+  expect(first).toContain(JSON.stringify(JSON.stringify(callTool.input)));
+  expect(first).not.toContain(STAND_IN_MODELS.alpha.pieces[0]);
+
+  // The tool has answered: the usual reply.
+  const second = await request({
+    messages: [user, { role: "tool", content: "hello" }],
+    tools,
+  });
+  expect(second).not.toContain("tool_calls");
+  expect(second).toContain(STAND_IN_MODELS.alpha.pieces[0]);
+
+  // No tools on offer, as when the engine asks for a title: the usual reply.
+  const third = await request({ messages: [user] });
+  expect(third).not.toContain("tool_calls");
+  expect(third).toContain(STAND_IN_MODELS.alpha.pieces[0]);
+});
+
 test("the stand-in keeps a record of what it was asked", async () => {
   const started = await standIn();
 
@@ -175,8 +210,23 @@ test("the engine settings name the stand-in's two models and give each its price
   expect(Object.keys(provider.models)).toEqual(["alpha", "beta"]);
   expect(provider.models.alpha.cost).toEqual(STAND_IN_MODELS.alpha.price);
   expect(provider.models.beta.cost).toEqual(STAND_IN_MODELS.beta.price);
-  // Nothing in the settings grants a permission.
+  // Nothing in the settings grants a permission, and everything is asked.
   expect(JSON.stringify(settings)).not.toContain("allow");
+  expect(settings.permissions).toEqual([
+    { action: "*", resource: "*", effect: "ask" },
+  ]);
+});
+
+test("the permission rules are the same ones the app writes for the engine", () => {
+  // The app writes the engine's settings file in Rust. The tests that run
+  // the engine themselves use this list. The two must not drift apart.
+  const rust = readFileSync("src-tauri/src/engine.rs", "utf8");
+  const written = /pub const ENGINE_SETTINGS: &str =\s*r#"(.*)"#;/.exec(rust);
+
+  expect(written).not.toBeNull();
+  expect(JSON.parse(written?.[1] ?? "null")).toEqual({
+    permissions: APP_PERMISSIONS,
+  });
 });
 
 /** Runs the real engine once, as a command, against the stand-in. */
