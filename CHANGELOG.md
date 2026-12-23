@@ -12,6 +12,7 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.2-02: the app starts the engine when it starts and stops it when it ends, however it ends. The engine listens on this machine's own address only and keeps its files in the app's own folder.
 - T0.2-03: the app refuses an engine that is not exactly version 2.6.6. It stops that engine, starts no session, and shows a message naming both versions.
 - T0.2-04: the engine's password is new at every start and is kept in memory only: in no file, log, setting, command line or environment.
+- T0.2-05: a stand-in model for the tests, so they need no key and no network. The app also stops the engine from sending the user's own Claude Code files to a model, and from offering models hosted by the engine's makers.
 
 ## v0.1.0 (stage 0.1 Foundation, 2026-12-22)
 
