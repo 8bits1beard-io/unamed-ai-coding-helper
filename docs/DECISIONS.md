@@ -333,3 +333,21 @@ Decided by Joshua on 2026-12-22, after the sandbox was tried. It changes parts o
   - The narrowing for "patch" works from a list of lead-in words. A wrapper program that is not on the list would hide the patch program from the guard. The sandbox's refusal of writes to the protected files does not depend on the guard.
   - A push can still be redirected by a git setting stored in the repository beforehand. Branch protection on GitHub remains the wall.
   - `onFailure` could not be tried live, because that would mean breaking the guard on purpose. The exit code route is covered by a test.
+
+## D37. Joshua revised the spec and the build plan at the end of stage 0.1 (2026-12-22)
+
+- Joshua wrote corrected copies of `docs/SPEC.md` and `docs/BUILD_PLAN.md` and placed them in the working tree himself. He authorized these two edits. The agent did not write or change either file; it committed them as placed, in the pull request for T0.1-13. Both files remain protected.
+- His reasons: the two documents now record what stage 0.1 changed, and they add a plain chat screen at the end of stage 0.2.
+- What changed in the spec:
+  - Its status is "approved 2026-12-20, revised 2026-12-22".
+  - F-PLAT-1 names the platforms: macOS on Apple Silicon and Windows on x64 (D22).
+  - Out of scope for 1.0: an installer for Intel Macs and a native installer for Windows on ARM. Nothing in the code may rule them out later.
+- What changed in the build plan:
+  - Section 2 records the outcome of the technology checks: the engine's client package is the source of truth for its interface, the UI test drives the real app on both systems in the GitHub runs only, and a new row names what confines an agent (the sandbox, the guard and branch protection).
+  - The task cycle's local step is `npm run check` and `npm run build:local` (D36). A finding answered instead of fixed goes on the "Needs Joshua's review" list.
+  - Three new rules: cancelled runs are re-run up to three times; the nine protected files are changed only by Joshua, with `git fetch origin main:main` before switching to `main` afterwards; sandboxed commands reach only the addresses in Joshua's own settings.
+  - The stop list names the nine protected files, forbids working around the sandbox, the guard or a refused command, forbids weakening a required check, and words the license rule to match the two lists of D30.
+  - Stage 0.2 ends with one plain screen where Joshua types a message, picks one of two agents, and sees the reply and its token count from the bundled engine. Before the stage starts, Joshua adds the engine's download address to his network list.
+  - Section 9 records that branch protection was turned on during stage 0.1, and lists Joshua's standing tasks for protected files and the network list.
+- Read back on 2026-12-22 to match section 9: the required checks on `main` are "Checks on macOS", "Checks on Windows" and "Secret scan".
+- Codex is expected to flag these edits under the rule against editing the spec and the build plan. The answer is this entry, and the finding goes on the "Needs Joshua's review" list.

@@ -1,7 +1,7 @@
 # Product spec
 
 Author: Joshua Walderbach
-Status: draft for review, 2026-12-20
+Status: approved 2026-12-20. Revised 2026-12-22.
 Working title: undecided. The placeholder is "AI Coding Helper" (the repository is `unamed-ai-coding-helper`)
 
 This is the single source of truth for what version 1.0 contains. Agents build from it and may not change it. New ideas go in `docs/IDEAS.md` for Joshua to approve.
@@ -68,7 +68,7 @@ Each feature has an ID, what the user gets, and the tests that prove it. A featu
 **F-ENG-3 Engine version guard.** The app refuses to run against any engine version other than the pinned one and says why.
 - Test: with a mismatched engine, the app shows a clear message and starts no session.
 
-**F-PLAT-1 macOS and Windows.** Every feature works on both.
+**F-PLAT-1 macOS and Windows.** Every feature works on both: macOS on Apple Silicon and Windows on x64.
 - Test: the full test suite passes on macOS and on Windows in the GitHub test runs.
 
 **F-PLAT-2 Credit in the app.** An About screen names Joshua Walderbach as the original author, shows the license, and lists the open source components used, including OpenCode and its MIT notice.
@@ -268,6 +268,7 @@ Each feature has an ID, what the user gets, and the tests that prove it. A featu
 ## 6. Out of scope for 1.0
 
 - Mobile apps and Linux installers.
+- An installer for Intel Macs, and a native installer for Windows on ARM. Nothing in the code may rule them out later.
 - Gemini and Grok subscription sign-in. No supported route was found.
 - Loops for writing or research tasks.
 - Team features, accounts or any server run by the project.

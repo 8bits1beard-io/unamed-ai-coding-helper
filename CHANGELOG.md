@@ -4,7 +4,7 @@ Author: Joshua Walderbach
 
 One entry per merged task, grouped by version. Versions follow section 6 of `docs/BUILD_PLAN.md`: each completed stage is tagged `v0.<stage>.0`.
 
-## Unreleased (stage 0.1 Foundation, will be v0.1.0)
+## v0.1.0 (stage 0.1 Foundation, 2026-12-22)
 
 - T0.1-01: added the task list, progress log, ideas page and changelog. Moved the tracking-file update to before the merge in the build plan's task cycle (decision D11), and the opening of the pull request to after the last commit (decision D12).
 - T0.1-02: recorded the technology checks for every part of the build plan's section 2 as decisions D13 to D21.
@@ -20,3 +20,4 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.1-11: the GitHub runs now build an unsigned installer for every pull request and every version tag: a disk image for Apple Silicon Macs and a setup program for x64 Windows (D34).
 - T0.1-12: added Claude Code settings that allow the commands of the task cycle and block the stop list, with a guard that reads every shell command before it runs (D35).
 - T0.1-12a: hardened those settings. Shell commands run in a sandbox, nine files are protected from agents by every route, the guard refuses the command if it fails itself, and `npm run build:local` is the local build check (D36).
+- T0.1-13: added a README that says what the project is and how to run the checks. Joshua revised the spec and the build plan with what the stage taught and placed both files himself (D37). End of stage 0.1.
