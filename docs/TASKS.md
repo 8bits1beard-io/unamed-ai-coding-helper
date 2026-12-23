@@ -61,7 +61,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Checks:
   - The tests pass on macOS and Windows in the GitHub runs.
   - If the engine needs a network address to start, the agent stops and tells Joshua which one. It does not look for another route.
-- Status: done in its pull request (D40).
+- Status: done, pull request 19 (D40).
 
 ### T0.2-03 Refuse the wrong engine version
 
@@ -72,7 +72,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - With the pinned engine, no message is shown.
   - The pinned version is defined in one place, and a test fails if a second copy differs.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: done in its pull request (D41). The stand-in engine is the real engine held against a version it does not have.
 
 ### T0.2-04 The engine's password stays private
 

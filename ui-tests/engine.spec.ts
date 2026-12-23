@@ -46,5 +46,20 @@ describe("the app's engine", () => {
       version: ENGINE_VERSION,
       message: null,
     });
+
+    // The interface itself asked the backend and got the same answer.
+    await browser.waitUntil(
+      () =>
+        browser.execute(
+          () => document.querySelector("main")?.dataset.engine === "running",
+        ),
+      { timeout: 10_000, timeoutMsg: "the interface never learned the state" },
+    );
+
+    // With the pinned engine, the screen shows no message about it.
+    const alerts = await browser.execute(
+      () => document.querySelectorAll('[role="alert"]').length,
+    );
+    expect(alerts).toBe(0);
   });
 });

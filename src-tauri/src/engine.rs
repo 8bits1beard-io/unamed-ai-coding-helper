@@ -397,6 +397,24 @@ fn version_in(body: &str) -> Option<String> {
     info["version"].as_str().map(str::to_owned)
 }
 
+/// What to tell the user when the engine is not exactly the required
+/// version, or nothing when it is. The message names both versions.
+fn version_problem(required: &str, found: &str) -> Option<String> {
+    if found == required {
+        return None;
+    }
+    let found = if found.is_empty() {
+        "no version".to_owned()
+    } else {
+        format!("version {found}")
+    };
+    Some(format!(
+        "This app works only with engine version {required}, but its engine reports {found}. \
+         The engine was stopped and no session was started. \
+         Installing the app again puts the right engine back."
+    ))
+}
+
 /// Waits until the engine answers, and returns the version it reports.
 /// Gives up when the supervisor ends or the time is up.
 pub fn wait_until_it_answers(
@@ -433,12 +451,31 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Starts the engine and waits until it answers.
+    /// Starts the engine and waits until it answers. An engine that is not
+    /// exactly the pinned version is stopped and refused (feature F-ENG-3).
     pub fn start(settings: &EngineSettings) -> Result<Self, String> {
-        let port = free_port()?;
+        Self::start_expecting(settings, free_port()?, ENGINE_VERSION)
+    }
+
+    /// The same, on a given port and against a given version. The app always
+    /// uses `start`. Tests use this to hold the real engine against a
+    /// version it does not have.
+    pub fn start_expecting(
+        settings: &EngineSettings,
+        port: u16,
+        required: &str,
+    ) -> Result<Self, String> {
         let password = new_password()?;
         let mut supervisor = start_supervisor(settings, port, &password)?;
-        match wait_until_it_answers(port, &password, &mut supervisor) {
+        // The version is checked before an engine is handed to anyone, so
+        // nothing can start a session on the wrong one.
+        let checked = wait_until_it_answers(port, &password, &mut supervisor).and_then(|found| {
+            match version_problem(required, &found) {
+                None => Ok(found),
+                Some(problem) => Err(problem),
+            }
+        });
+        match checked {
             Ok(version) => Ok(Self {
                 port,
                 password,
@@ -543,6 +580,27 @@ mod tests {
         );
         assert_eq!(version_in(r#"{"pid":1}"#), None);
         assert_eq!(version_in("<!doctype html>"), None);
+    }
+
+    #[test]
+    fn only_exactly_the_required_version_is_accepted() {
+        assert_eq!(version_problem("2.6.6", "2.6.6"), None);
+
+        for other in [
+            "2.6.7",
+            "2.6.60",
+            "2.6",
+            "v2.6.6",
+            "2.6.6-beta",
+            " 2.6.6",
+            "",
+        ] {
+            let problem = version_problem("2.6.6", other).expect("another version is refused");
+            assert!(problem.contains("version 2.6.6"), "{problem}");
+            if !other.is_empty() {
+                assert!(problem.contains(other), "{problem}");
+            }
+        }
     }
 
     #[test]
