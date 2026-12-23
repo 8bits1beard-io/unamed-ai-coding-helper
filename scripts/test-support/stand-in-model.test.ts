@@ -185,7 +185,10 @@ async function engineReply(
     JSON.stringify(engineSettingsFor(started.url)),
   );
 
-  const { stdout } = await run(
+  // The command reads a message from its input when one is piped to it, so
+  // the input is closed at once. If the command fails, what it printed is
+  // put in the error, with any password line taken out.
+  const running = run(
     join(process.cwd(), engine?.destination ?? ""),
     [
       "run",
@@ -198,6 +201,18 @@ async function engineReply(
       cwd: join(home, "work"),
       env: { ...process.env, ...environment },
       timeout: 90_000,
+    },
+  );
+  running.child.stdin?.end();
+  const { stdout } = await running.catch(
+    (error: { message: string; stdout?: string; stderr?: string }) => {
+      const printed = `${error.stdout ?? ""}\n${error.stderr ?? ""}`
+        .replace(/server password \S+/g, "server password <hidden>")
+        .slice(-3000);
+      throw new Error(
+        `${error.message}\nprinted: ${printed}\n` +
+          `requests the stand-in got: ${started.requests.length}`,
+      );
     },
   );
   return stdout;
