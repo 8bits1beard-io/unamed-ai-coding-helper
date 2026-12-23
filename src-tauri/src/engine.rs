@@ -20,10 +20,11 @@ use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -156,6 +157,30 @@ fn engine_environment(home: &Path) -> Vec<(&'static str, OsString)> {
     settings
 }
 
+/// The engine's settings file, as the app writes it before every start.
+/// Left to itself the engine lets an agent run a shell command without
+/// asking (decision D9), so the one thing written here is the rule that
+/// everything is asked about. The app writes no rule that lets anything
+/// through (spec rule "Safe by default").
+pub const ENGINE_SETTINGS: &str =
+    r#"{"permissions":[{"action":"*","resource":"*","effect":"ask"}]}"#;
+
+/// Where the engine looks for its settings file.
+fn settings_file(home: &Path) -> PathBuf {
+    home.join("config").join("opencode").join("opencode.json")
+}
+
+/// Writes the engine's settings file, replacing whatever was there.
+fn write_engine_settings(home: &Path) -> Result<(), String> {
+    let file = settings_file(home);
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)
+            .map_err(|error| format!("could not make {}: {error}", folder.display()))?;
+    }
+    fs::write(&file, ENGINE_SETTINGS)
+        .map_err(|error| format!("could not write {}: {error}", file.display()))
+}
+
 /// The password in a line the engine printed, if it is the line that
 /// carries one. The engine prints "server password <value>" when it starts.
 fn password_in(line: &str) -> Option<&str> {
@@ -210,6 +235,8 @@ pub fn start_supervisor(settings: &EngineSettings, port: u16) -> Result<(Child, 
     let work = working_folder(&settings.home);
     fs::create_dir_all(&work)
         .map_err(|error| format!("could not make {}: {error}", work.display()))?;
+    // The engine must never start without the app's own rules.
+    write_engine_settings(&settings.home)?;
 
     let mut command = Command::new(&settings.supervisor);
     command
@@ -434,6 +461,154 @@ pub fn request(port: u16, password: &Secret, path: &str) -> Result<(u16, String)
     read_reply(&raw).ok_or_else(|| "the engine's answer could not be read".to_owned())
 }
 
+/// The kinds of request the interface may send to the engine.
+pub const RELAYED_METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+
+/// The longest wait for the engine to start its answer to a relayed request.
+const HEAD_LIMIT: Duration = Duration::from_secs(60);
+
+/// Why a request from the interface is not passed on, if it is not. Only
+/// the engine's own interface is reachable, and nothing in the method or the
+/// path can add a line of its own to what is sent.
+pub fn relay_problem(method: &str, path: &str) -> Option<String> {
+    if !RELAYED_METHODS.contains(&method) {
+        return Some("this kind of request is not passed on to the engine".to_owned());
+    }
+    let plain = path.bytes().all(|byte| (0x21..=0x7e).contains(&byte));
+    if !plain || !path.starts_with("/api/") {
+        return Some("only the engine's own interface can be reached".to_owned());
+    }
+    // A pairing code lets another program use the engine. The app has no
+    // use for one, so none can be asked for.
+    let name = path.split(['?', '#']).next().unwrap_or_default();
+    if name.trim_end_matches('/') == "/api/pair" {
+        return Some("pairing another program with the engine is not allowed".to_owned());
+    }
+    None
+}
+
+/// How often a read that is waiting for the engine looks up to see whether
+/// it has been called off.
+const LOOK_UP_EVERY: Duration = Duration::from_millis(200);
+
+/// What the reader of a connection and its closer share.
+#[derive(Debug, Default)]
+struct Signals {
+    closed: AtomicBool,
+    /// Set once the answer has started: from then on a read may wait for
+    /// as long as a model takes.
+    without_limit: AtomicBool,
+}
+
+/// Ends a connection to the engine from outside the thread that reads it.
+#[derive(Debug)]
+pub struct Closer {
+    stream: TcpStream,
+    signals: Arc<Signals>,
+}
+
+impl Closer {
+    /// Closes the connection. A read that is waiting on it ends.
+    pub fn close(&self) {
+        self.signals.closed.store(true, Ordering::SeqCst);
+        let _ = self.stream.shutdown(Shutdown::Both);
+    }
+
+    /// Lets a read wait for the engine without limit. The body of a reply
+    /// may stream for as long as a model takes.
+    pub fn wait_without_limit(&self) {
+        self.signals.without_limit.store(true, Ordering::SeqCst);
+    }
+}
+
+/// The reading side of a connection to the engine. A read waits until the
+/// engine sends something, the connection is closed from outside, or, while
+/// the answer has not started, the time for that is up. Closing the socket
+/// from another thread does not end a waiting read on every system, so the
+/// read looks up at short intervals instead.
+#[derive(Debug)]
+pub struct Waiting {
+    stream: TcpStream,
+    signals: Arc<Signals>,
+    began: Instant,
+}
+
+impl Read for Waiting {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::ErrorKind;
+        loop {
+            if self.signals.closed.load(Ordering::SeqCst) {
+                return Err(ErrorKind::ConnectionAborted.into());
+            }
+            match self.stream.read(into) {
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+                {
+                    let limited = !self.signals.without_limit.load(Ordering::SeqCst);
+                    if limited && self.began.elapsed() > HEAD_LIMIT {
+                        return Err(error);
+                    }
+                }
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                other => return other,
+            }
+        }
+    }
+}
+
+/// Sends a request to the engine on this machine, with the password, and
+/// returns the connection for the answer to be read from as it arrives. An
+/// error never contains the password.
+pub fn send(
+    port: u16,
+    password: &Secret,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+) -> Result<(Waiting, Closer), String> {
+    if let Some(problem) = relay_problem(method, path) {
+        return Err(problem);
+    }
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let failed = |error: std::io::Error| format!("the engine did not answer: {error}");
+
+    let mut stream = TcpStream::connect_timeout(&address, REQUEST_LIMIT).map_err(failed)?;
+    stream
+        .set_read_timeout(Some(LOOK_UP_EVERY))
+        .map_err(failed)?;
+    stream
+        .set_write_timeout(Some(REQUEST_LIMIT))
+        .map_err(failed)?;
+    let signals = Arc::new(Signals::default());
+    let closer = Closer {
+        stream: stream.try_clone().map_err(failed)?,
+        signals: Arc::clone(&signals),
+    };
+
+    let login = base64(format!("{ENGINE_USER}:{}", password.reveal()).as_bytes());
+    let mut message = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Basic {login}\r\n\
+         Accept: */*\r\nConnection: close\r\n"
+    );
+    if let Some(body) = body {
+        message.push_str(&format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            body.len()
+        ));
+    }
+    message.push_str("\r\n");
+    stream.write_all(message.as_bytes()).map_err(failed)?;
+    if let Some(body) = body {
+        stream.write_all(body.as_bytes()).map_err(failed)?;
+    }
+    let waiting = Waiting {
+        stream,
+        signals,
+        began: Instant::now(),
+    };
+    Ok((waiting, closer))
+}
+
 /// The version in the engine's answer to "/api/info".
 fn version_in(body: &str) -> Option<String> {
     let info: serde_json::Value = serde_json::from_str(body).ok()?;
@@ -539,6 +714,12 @@ impl Engine {
     /// The version the engine reported when it started.
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    /// What a request to the engine needs: where it is and its password.
+    /// For the backend's own use. Neither is given to the interface.
+    pub fn access(&self) -> (u16, Secret) {
+        (self.port, self.password.clone())
     }
 
     /// Asks the engine for `path`. Returns the status and the body.
@@ -725,6 +906,19 @@ mod tests {
     }
 
     #[test]
+    fn the_engines_settings_ask_about_everything_and_let_nothing_through() {
+        assert!(ENGINE_SETTINGS.contains(r#""action":"*","resource":"*","effect":"ask""#));
+        assert!(!ENGINE_SETTINGS.contains("allow"));
+        assert!(settings_file(Path::new("home")).starts_with(
+            engine_folders(Path::new("home"))
+                .iter()
+                .find(|(name, _)| *name == "XDG_CONFIG_HOME")
+                .map(|(_, folder)| folder.clone())
+                .expect("the settings folder is one of the engine's folders")
+        ));
+    }
+
+    #[test]
     fn no_password_is_ever_put_in_the_engines_environment() {
         // The engine makes its own. One handed over in the environment could
         // be read by other programs, and by every command the engine runs.
@@ -744,6 +938,44 @@ mod tests {
         assert!(script.contains(&format!(
             "export const ENGINE_VERSION = \"{ENGINE_VERSION}\";"
         )));
+    }
+
+    #[test]
+    fn only_the_engines_own_interface_can_be_reached_through_the_relay() {
+        assert_eq!(relay_problem("GET", "/api/session"), None);
+        assert_eq!(relay_problem("POST", "/api/session/ses_1/prompt"), None);
+        assert_eq!(relay_problem("GET", "/api/event?types=a,b"), None);
+
+        for path in ["/", "/index.html", "api/session", "/apiary", "/api", ""] {
+            assert!(relay_problem("GET", path).is_some(), "{path:?}");
+        }
+        for method in ["TRACE", "CONNECT", "get", "GET /x HTTP/1.1\r\nX:", ""] {
+            assert!(
+                relay_problem(method, "/api/session").is_some(),
+                "{method:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_relayed_path_cannot_add_a_line_of_its_own_to_the_request() {
+        for path in [
+            "/api/session\r\nX-Other: 1",
+            "/api/session\nX-Other: 1",
+            "/api/session HTTP/1.1",
+            "/api/session\tx",
+            "/api/sessi\u{f6}n",
+        ] {
+            assert!(relay_problem("GET", path).is_some(), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn a_pairing_code_cannot_be_asked_for_through_the_relay() {
+        for path in ["/api/pair", "/api/pair/", "/api/pair?x=1"] {
+            assert!(relay_problem("POST", path).is_some(), "{path:?}");
+        }
+        assert_eq!(relay_problem("GET", "/api/pairing-is-another-path"), None);
     }
 
     #[test]

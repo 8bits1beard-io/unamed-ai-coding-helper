@@ -24,6 +24,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@opencode/client": "2.6.6",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

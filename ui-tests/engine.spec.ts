@@ -62,4 +62,76 @@ describe("the app's engine", () => {
     );
     expect(alerts).toBe(0);
   });
+
+  it("answers the interface through the backend, which keeps its address and password", async function () {
+    this.timeout(60_000);
+
+    // The door the app's own code uses to call the backend (decision D41),
+    // and the three commands its engine client goes through (decision D44).
+    const outcome = await browser.execute(async () => {
+      type Door = {
+        invoke(command: string, args?: object): Promise<unknown>;
+      };
+      const door = (window as unknown as { __TAURI_INTERNALS__: Door })
+        .__TAURI_INTERNALS__;
+      type Opened = { id: number; status: number; contentType: string | null };
+      const decoder = new TextDecoder();
+      const piece = async (id: number) =>
+        decoder.decode(
+          new Uint8Array(
+            (await door.invoke("engine_read", { id })) as ArrayBuffer,
+          ),
+        );
+
+      // A plain question, read to its end.
+      const info = (await door.invoke("engine_open", {
+        method: "GET",
+        path: "/api/info",
+        body: null,
+      })) as Opened;
+      let infoBody = "";
+      for (;;) {
+        const next = await piece(info.id);
+        if (next === "") {
+          break;
+        }
+        infoBody += next;
+      }
+
+      // A reply that streams: its first piece arrives while it is open.
+      const events = (await door.invoke("engine_open", {
+        method: "GET",
+        path: "/api/event",
+        body: null,
+      })) as Opened;
+      const firstEvent = await piece(events.id);
+      await door.invoke("engine_close", { id: events.id });
+
+      // Anything but the engine's own interface is refused.
+      const refused = await door
+        .invoke("engine_open", { method: "GET", path: "/", body: null })
+        .then(
+          () => "it was let through",
+          (reason: unknown) => String(reason),
+        );
+
+      return {
+        infoStatus: info.status,
+        infoKind: info.contentType,
+        infoBody,
+        eventsKind: events.contentType,
+        firstEvent,
+        refused,
+      };
+    });
+
+    expect(outcome.infoStatus).toBe(200);
+    expect(outcome.infoKind).toContain("application/json");
+    expect(JSON.parse(outcome.infoBody).version).toBe(ENGINE_VERSION);
+    expect(outcome.eventsKind).toContain("text/event-stream");
+    expect(outcome.firstEvent).toContain("server.connected");
+    expect(outcome.refused).toBe(
+      "only the engine's own interface can be reached",
+    );
+  });
 });

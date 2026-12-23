@@ -53,8 +53,45 @@ function isModel(name: unknown): name is StandInModel {
   return typeof name === "string" && Object.hasOwn(STAND_IN_MODELS, name);
 }
 
+/** How a test wants the stand-in to behave. */
+export type StandInOptions = {
+  /**
+   * Break the connection after this many pieces of every reply, with no
+   * ending and no token counts, as a model that fails half way would.
+   */
+  cutAfter?: number;
+  /**
+   * Ask the engine to use this tool before replying, as a model does when
+   * it wants something done. It is asked for once in a conversation: when
+   * the request already carries a tool's result, the usual reply is sent.
+   */
+  callTool?: { name: string; input: object };
+};
+
+/**
+ * Whether a request is one the tool should be asked for in: it offers
+ * tools, and no tool has answered in this conversation yet. The engine
+ * also asks the model for a title, with no tools on offer.
+ */
+function wantsTheTool(body: string): boolean {
+  const request = JSON.parse(body) as {
+    tools?: unknown[];
+    messages?: { role?: string }[];
+  };
+  return (
+    (request.tools?.length ?? 0) > 0 &&
+    !(request.messages ?? []).some((message) => message.role === "tool")
+  );
+}
+
+/** A short wait between pieces, so that they arrive as separate pieces. */
+const BETWEEN_PIECES_MS = 15;
+
+const pause = () =>
+  new Promise<void>((resolve) => setTimeout(resolve, BETWEEN_PIECES_MS));
+
 /** Starts the stand-in on this machine's own address and a free port. */
-export function startStandIn(): Promise<StandIn> {
+export function startStandIn(options: StandInOptions = {}): Promise<StandIn> {
   const requests: StandIn["requests"] = [];
 
   const server = createServer((request, response) => {
@@ -96,28 +133,79 @@ export function startStandIn(): Promise<StandIn> {
         "content-type": "text/event-stream",
         "cache-control": "no-cache",
       });
-      send({
-        ...base,
-        choices: [{ index: 0, delta: { role: "assistant", content: "" } }],
-      });
-      for (const piece of pieces) {
-        send({ ...base, choices: [{ index: 0, delta: { content: piece } }] });
-      }
-      send({
-        ...base,
-        choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-      });
-      send({
-        ...base,
-        choices: [],
-        usage: {
-          prompt_tokens: tokens.input,
-          completion_tokens: tokens.output,
-          total_tokens: tokens.input + tokens.output,
-        },
-      });
-      response.write("data: [DONE]\n\n");
-      response.end();
+      void (async () => {
+        send({
+          ...base,
+          choices: [{ index: 0, delta: { role: "assistant", content: "" } }],
+        });
+        if (options.callTool !== undefined && wantsTheTool(body)) {
+          await pause();
+          send({
+            ...base,
+            choices: [
+              {
+                index: 0,
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "call-stand-in",
+                      type: "function",
+                      function: {
+                        name: options.callTool.name,
+                        arguments: JSON.stringify(options.callTool.input),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+          send({
+            ...base,
+            choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+          });
+          send({
+            ...base,
+            choices: [],
+            usage: {
+              prompt_tokens: tokens.input,
+              completion_tokens: tokens.output,
+              total_tokens: tokens.input + tokens.output,
+            },
+          });
+          response.write("data: [DONE]\n\n");
+          response.end();
+          return;
+        }
+        for (const [index, piece] of pieces.entries()) {
+          if (index === options.cutAfter) {
+            response.destroy();
+            return;
+          }
+          await pause();
+          send({
+            ...base,
+            choices: [{ index: 0, delta: { content: piece } }],
+          });
+        }
+        await pause();
+        send({
+          ...base,
+          choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+        });
+        send({
+          ...base,
+          choices: [],
+          usage: {
+            prompt_tokens: tokens.input,
+            completion_tokens: tokens.output,
+            total_tokens: tokens.input + tokens.output,
+          },
+        });
+        response.write("data: [DONE]\n\n");
+        response.end();
+      })();
     });
   });
 
@@ -139,8 +227,18 @@ export function startStandIn(): Promise<StandIn> {
 }
 
 /**
+ * The permission rules the app writes for the engine: ask about
+ * everything. A test holds this list equal to the one in
+ * src-tauri/src/engine.rs.
+ */
+export const APP_PERMISSIONS = [
+  { action: "*", resource: "*", effect: "ask" },
+] as const;
+
+/**
  * Engine settings that name the stand-in as a provider with its two models
- * and their prices. They grant no permission.
+ * and their prices, with the app's own permission rules. They grant no
+ * permission.
  */
 export function engineSettingsFor(url: string) {
   const model = (name: StandInModel, label: string) => ({
@@ -150,6 +248,7 @@ export function engineSettingsFor(url: string) {
   });
 
   return {
+    permissions: [...APP_PERMISSIONS],
     provider: {
       [STAND_IN_PROVIDER]: {
         npm: "@ai-sdk/openai-compatible",
