@@ -9,7 +9,7 @@ use tauri::Manager;
 pub mod engine;
 pub mod relay;
 
-use engine::{Engine, EngineSettings};
+use engine::{AgentSetting, Engine, EngineSettings};
 use relay::{Opened, Relay};
 
 // The test driver lets another program control the app, so it must never be
@@ -107,6 +107,18 @@ fn start_engine(shared: SharedEngine, settings: Result<EngineSettings, String>) 
 }
 
 /// The replies open between the interface and the engine.
+/// The agents the engine was started with. It holds no secret.
+type SharedAgents = Arc<Mutex<Vec<AgentSetting>>>;
+
+/// Tells the interface which agents there are and which model each uses.
+#[tauri::command]
+fn engine_agents(agents: tauri::State<'_, SharedAgents>) -> Vec<AgentSetting> {
+    agents
+        .lock()
+        .map(|agents| agents.clone())
+        .unwrap_or_default()
+}
+
 type SharedRelay = Arc<Relay>;
 
 /// Runs work that waits on the engine away from the threads that serve
@@ -180,6 +192,8 @@ pub fn run() {
     let builder = tauri::Builder::default();
     let shared_engine = SharedEngine::default();
     let engine_at_exit = Arc::clone(&shared_engine);
+    let shared_agents = SharedAgents::default();
+    let agents_at_setup = Arc::clone(&shared_agents);
     let shared_relay = SharedRelay::default();
     let relay_at_exit = Arc::clone(&shared_relay);
 
@@ -192,8 +206,10 @@ pub fn run() {
     builder
         .manage(Arc::clone(&shared_engine))
         .manage(Arc::clone(&shared_relay))
+        .manage(shared_agents)
         .invoke_handler(tauri::generate_handler![
             engine_status,
+            engine_agents,
             engine_open,
             engine_read,
             engine_close
@@ -205,6 +221,20 @@ pub fn run() {
                 .app_data_dir()
                 .map_err(|error| format!("the app has no data folder: {error}"))
                 .and_then(|folder| EngineSettings::beside_the_app(folder.join("engine")));
+
+            // The UI tests run the real app against a model on the test
+            // machine. Only the build made for them can be told to, and
+            // only by the program that starts it.
+            #[cfg(feature = "ui-test")]
+            let settings =
+                settings.and_then(|settings| match std::env::var("UI_TEST_ENGINE_MODELS") {
+                    Ok(text) => engine::with_test_models(settings, &text),
+                    Err(_) => Ok(settings),
+                });
+
+            if let (Ok(settings), Ok(mut agents)) = (&settings, agents_at_setup.lock()) {
+                agents.clone_from(&settings.agents);
+            }
             start_engine(shared_engine, settings);
 
             // The product name is defined once, as `productName` in tauri.conf.json.

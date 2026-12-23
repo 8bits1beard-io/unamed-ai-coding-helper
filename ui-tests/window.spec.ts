@@ -33,8 +33,10 @@ describe("the app's window", () => {
   });
 
   it("shows the product name and version", async () => {
+    // The first line of the screen. Below it is the chat screen, which
+    // has a test of its own.
     const text = await browser.execute(
-      () => document.querySelector("main")?.textContent,
+      () => document.querySelector("main > p")?.textContent,
     );
 
     expect(text).toBe(`${tauriConfig.productName} ${tauriConfig.version}`);

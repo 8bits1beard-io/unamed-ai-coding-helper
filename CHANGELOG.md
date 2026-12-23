@@ -15,6 +15,7 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.2-05: a stand-in model for the tests, so they need no key and no network. The app also stops the engine from sending the user's own Claude Code files to a model, and from offering models hosted by the engine's makers.
 - T0.2-06: the app can send a prompt to the engine and receive the reply as it streams, through the engine's own client package. The interface reaches the engine through the backend and is never given the engine's address or password. A reply that stops half way is reported as an error. The engine now always starts with the app's own rule that everything is asked about, so an agent cannot run a command without a permission.
 - T0.2-07: the app writes two agents into the engine's settings, each with its own model and its own rule to ask before doing anything. One session can be answered by both.
+- T0.2-10: a plain chat screen. Type a message, pick one of two agents, and see the reply arrive with its token count. Errors, a missing sign-in included, are said in plain words. The interface can now reach only the parts of the engine the app uses, and nothing about a sign-in.
 
 ## v0.1.0 (stage 0.1 Foundation, 2026-12-22)
 

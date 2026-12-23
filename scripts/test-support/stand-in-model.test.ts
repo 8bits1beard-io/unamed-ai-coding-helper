@@ -179,6 +179,19 @@ test("the stand-in can ask for a tool once, as a model that wants something done
   expect(third).toContain(STAND_IN_MODELS.alpha.pieces[0]);
 });
 
+test("the stand-in listens on the port it is given", async () => {
+  // Find a free port, give it back, and ask the stand-in to use it.
+  const free = await startStandIn();
+  const port = Number(new URL(free.url).port);
+  await free.stop();
+
+  const started = await startStandIn({ port });
+  standIns.push(started);
+
+  expect(started.url).toBe(`http://127.0.0.1:${port}/v1`);
+  expect((await ask(started.url, "alpha")).status).toBe(200);
+});
+
 test("the stand-in keeps a record of what it was asked", async () => {
   const started = await standIn();
 

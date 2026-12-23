@@ -486,3 +486,34 @@ Codex's finding on pull request 23: with the prompt path in place, a prompt sent
 - **Also noted for review:** the engine's interface has a call that runs a shell command in a session directly, with no model involved. Only the app's own interface can reach the engine (D44), and nothing in it uses that call. If it should be refused at the relay, that is a small change; it is listed under "Needs Joshua's review".
 - **Not known until Joshua signs in:** whether the engine offers the two OpenAI models with its model list fetch off. Their names are inside the engine program, which suggests it carries a list of its own.
 
+## D47. The plain chat screen, and a relay that passes on only what the app uses (2026-12-23, task T0.2-10)
+
+The screen:
+
+- **What it is.** One screen under the app's name: every message so far and what came back, a choice between the two agents with the model each uses, a place to type and a button. No styling. It appears once the engine runs. Later stages replace it.
+- **One session.** The first message opens a session as the chosen agent. Later messages go to the same session, which is handed to the other agent when the choice changes.
+- **What is shown.** The reply as it arrives; when it finishes, the tokens it used, added up over its steps (the engine reports them with each step that ends). A new attempt by the engine is announced and the failed attempt's pieces are taken away. An error is shown as an error, and what had arrived is shown beside it as "not a complete reply".
+- **The limit on new attempts is 2** (D44 left it to this task). A failing model is then reported in well under a minute in the usual case.
+- **Not signed in.** Found by trial: with no sign-in the engine starts, lists no provider and no model, accepts the prompt and then reports a failure of the kind `provider.no-route`. The screen turns that into plain words that name the model and say the engine is probably not signed in.
+- **No permission can be given on this screen.** An agent that asks for one is stopped (D45).
+- **The agents come from the backend** through one new command, `engine_agents`: their names and models, no secret.
+
+The relay:
+
+- **It now passes on only what the app uses**, by name: the engine's version, its events, opening and listing sessions, and for one session its prompt, its interrupt, its change of agent and its messages. Before, it passed on everything under `/api/` but pairing.
+- **Why.** Reading the client package for this task showed how wide the engine's interface is. It can read and write files, run a shell command with no model involved, hand out what it knows of a sign-in, and change its own settings. D38 says the app must not read or copy the engine's sign-in file; with the old relay the interface could have asked the engine to do it. Nothing in the interface did. Now nothing can.
+- **A session cannot bring permission rules of its own.** The engine lets whoever opens a session give it rules, `allow` included. The relay refuses a request to open a session that carries any, so the only rules are the ones the app wrote into the settings.
+- **One earlier test changed, to ask for more.** It had said that a path that only looks like the pairing path is let through. It now says that path is refused too.
+- This answers the second note under D46. The first, the engine's own built-in agents, stands.
+
+The sign-in file (D38):
+
+- **Tests.** The backend's source opens no file to read it and copies or moves none: it writes one file, the engine's settings, and makes folders. With a marked pretend sign-in in the engine's data folder, a whole session through the relay hands the app nothing that holds the mark, every request that could reach it is refused, and the files are as they were.
+- **Where the engine keeps a sign-in is not known for certain**, because nobody has signed this engine in yet. The engine program names `auth.json` and `credentials.json`; the test marks both.
+
+The UI test:
+
+- **The real app runs against the stand-in.** The build made for the UI tests, and only that build, reads one setting from the program that starts it, naming the providers and the models to use in place of the two OpenAI models. The agents keep their names and their "ask" rules, and the setting cannot add a rule. The code that reads it is compiled only with the `ui-test` feature, which a release build refuses.
+
+Not known until Joshua signs in: whether the engine offers the two OpenAI models, and the `openai` sign-in itself, while its model list fetch is off (D40, and Joshua's instruction to keep it off until stage 0.4). The two model names are inside the engine program. If the sign-in or the first message fails for that reason, the switch is Joshua's to decide.
+

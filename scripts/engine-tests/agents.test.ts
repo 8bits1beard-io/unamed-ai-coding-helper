@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { OpenCode } from "@opencode/client";
 import { afterEach, expect, test } from "vitest";
 import {
+  appSettingsFor,
   engineSettingsFor,
   STAND_IN_AGENTS,
   STAND_IN_MODELS,
@@ -111,4 +112,30 @@ test("neither agent runs a command the model asks for without a permission", asy
   await new Promise((resolve) => setTimeout(resolve, 5_000));
   expect(existsSync(join(work, "marker.txt"))).toBe(false);
   expect(standIn.requests.length).toBe(asked);
+}, 120_000);
+
+test("an agent whose provider the engine is not signed in to fails with the engine's own name for that", async () => {
+  // The settings the app writes, with no provider behind the model, as
+  // before a sign-in. Nothing can be reached, so nothing is sent anywhere.
+  const folder = mkdtempSync(join(tmpdir(), "agents-test-"));
+  cleanUps.push(() =>
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 }),
+  );
+  const engine = await startTestEngine(
+    folder,
+    appSettingsFor([{ name: "first", model: "nobody/no-model" }]),
+  );
+  cleanUps.push(() => engine.stop());
+  const connection = connectToEngine({
+    baseUrl: engine.baseUrl,
+    headers: { authorization: engine.authorization },
+  });
+
+  const sessionID = await connection.startAgentSession("first");
+  const error: unknown = await connection
+    .ask(sessionID, "Say hello.", () => {})
+    .catch((problem: unknown) => problem);
+
+  expect(error).toBeInstanceOf(ReplyFailed);
+  expect((error as ReplyFailed).kind).toBe("provider.no-route");
 }, 120_000);
