@@ -38,17 +38,31 @@ export type ReplyEvent =
    * The model failed and the engine is trying again. The pieces so far
    * belong to the failed attempt and are not part of the reply.
    */
-  | { type: "retry"; attempt: number; message: string };
+  | { type: "retry"; attempt: number; message: string }
+  /** One step of the reply finished, and used this many tokens. */
+  | { type: "tokens"; tokens: Tokens };
+
+/** The tokens one step used, as the engine reports them. */
+export type Tokens = {
+  input: number;
+  output: number;
+  reasoning: number;
+  cacheRead: number;
+  cacheWrite: number;
+};
 
 /** A reply did not arrive whole. */
 export class ReplyFailed extends Error {
   /** What had arrived when it failed. It is not a reply. */
   readonly partial: string;
+  /** The engine's own name for the kind of failure, when it gave one. */
+  readonly kind: string | null;
 
-  constructor(message: string, partial: string) {
+  constructor(message: string, partial: string, kind: string | null = null) {
     super(message);
     this.name = "ReplyFailed";
     this.partial = partial;
+    this.kind = kind;
   }
 }
 
@@ -252,8 +266,24 @@ function read(
       );
     case "session.execution.succeeded":
       return attempts.all();
+    case "session.step.ended":
+      show({
+        type: "tokens",
+        tokens: {
+          input: event.data.tokens.input,
+          output: event.data.tokens.output,
+          reasoning: event.data.tokens.reasoning,
+          cacheRead: event.data.tokens.cache.read,
+          cacheWrite: event.data.tokens.cache.write,
+        },
+      });
+      return undefined;
     case "session.execution.failed":
-      throw new ReplyFailed(event.data.error.message, attempts.all());
+      throw new ReplyFailed(
+        event.data.error.message,
+        attempts.all(),
+        event.data.error.type,
+      );
     case "session.execution.interrupted":
       throw new ReplyFailed(
         `The reply was interrupted (${event.data.reason}).`,

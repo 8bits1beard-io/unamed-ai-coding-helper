@@ -83,6 +83,29 @@ test("a prompt goes in and the reply arrives in pieces that join to the whole re
   expect(asked.every((request) => request.model === "alpha")).toBe(true);
 }, 120_000);
 
+test("when a reply finishes, the tokens it used are reported", async () => {
+  const { connection } = await engineWithStandIn();
+  const events: ReplyEvent[] = [];
+
+  const sessionID = await connection.startSession(alpha);
+  await connection.ask(sessionID, "Say hello.", (event) => events.push(event));
+
+  const counts = events.flatMap((event) =>
+    event.type === "tokens" ? [event.tokens] : [],
+  );
+  expect(counts).toEqual([
+    {
+      input: STAND_IN_MODELS.alpha.tokens.input,
+      output: STAND_IN_MODELS.alpha.tokens.output,
+      reasoning: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+    },
+  ]);
+  // They come after the last piece of the reply.
+  expect(events.at(-1)?.type).toBe("tokens");
+}, 120_000);
+
 test("a second prompt in the same session gets its own whole reply", async () => {
   const { connection } = await engineWithStandIn();
   const sessionID = await connection.startSession(alpha);

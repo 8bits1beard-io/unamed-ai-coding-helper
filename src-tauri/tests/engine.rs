@@ -60,6 +60,7 @@ fn settings(folder: &Path) -> EngineSettings {
         home: folder.join("engine"),
         pretend_user_home: Some(folder.join("user")),
         agents: Vec::new(),
+        test_provider: None,
     }
 }
 
@@ -646,4 +647,80 @@ fn the_relay_reaches_nothing_but_the_engines_own_interface() {
     assert!(!password.is_in(stopped.as_bytes()));
 
     let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_app_does_not_read_copy_or_hand_out_the_engines_sign_in() {
+    // Decision D38: the engine keeps a sign-in in a file of its own, in its
+    // data folder, and the app must not read or copy it. The mark below
+    // stands for a sign-in. It is not a secret.
+    const MARK: &str = "sign-in-mark-for-this-test-only";
+    let folder = scratch_folder("sign-in");
+    let settings = settings(&folder);
+    let data = settings.home.join("data").join("opencode");
+    fs::create_dir_all(&data).expect("the engine's data folder");
+    let kept = format!(r#"{{"pretend-provider":{{"type":"api","key":"{MARK}"}}}}"#);
+    for name in ["auth.json", "credentials.json"] {
+        fs::write(data.join(name), &kept).expect("a pretend sign-in file");
+    }
+
+    let mut engine = Engine::start(&settings).expect("the engine starts");
+    let (port, password) = engine.access();
+    let relay = Relay::default();
+    let mut seen = String::new();
+
+    // A session from start to end, through the relay, as the interface does it.
+    let opened = relay
+        .open(port, &password, "POST", "/api/session", Some("{}"))
+        .expect("a session is opened");
+    let session = rest_of(&relay, opened.id);
+    let id = serde_json::from_str::<serde_json::Value>(&session).expect("JSON")["data"]["id"]
+        .as_str()
+        .expect("the session has a name")
+        .to_owned();
+    seen.push_str(&session);
+    for (method, path, body) in [
+        ("GET", "/api/info".to_owned(), None),
+        (
+            "POST",
+            format!("/api/session/{id}/prompt"),
+            Some(r#"{"text":"hello"}"#),
+        ),
+        ("GET", format!("/api/session/{id}/message"), None),
+        ("GET", "/api/session".to_owned(), None),
+    ] {
+        let opened = relay
+            .open(port, &password, method, &path, body)
+            .expect("the engine answers");
+        seen.push_str(&rest_of(&relay, opened.id));
+    }
+
+    // What the engine could tell about a sign-in, or read from its file,
+    // is not passed on at all.
+    for path in [
+        "/api/credential".to_owned(),
+        "/api/integration".to_owned(),
+        "/api/experimental/secret".to_owned(),
+        "/api/fs/read/auth.json".to_owned(),
+        format!("/api/fs/read/{}", data.join("auth.json").display()).replace(' ', "%20"),
+    ] {
+        assert!(
+            relay.open(port, &password, "GET", &path, None).is_err(),
+            "{path}"
+        );
+    }
+    engine.stop();
+
+    // Nothing the app was handed holds the mark, and neither does the one
+    // file the app writes.
+    assert!(!seen.contains(MARK));
+    let written = fs::read_to_string(settings.home.join("config/opencode/opencode.json"))
+        .expect("the settings file");
+    assert!(!written.contains(MARK));
+    // The app has not changed or moved the files either.
+    for name in ["auth.json", "credentials.json"] {
+        let now = fs::read_to_string(data.join(name)).unwrap_or_default();
+        assert!(now.is_empty() || now == kept, "{name} was changed");
+    }
+    fs::remove_dir_all(&folder).ok();
 }

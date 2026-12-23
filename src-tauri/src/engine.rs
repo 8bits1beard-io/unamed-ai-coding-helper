@@ -89,10 +89,14 @@ pub struct EngineSettings {
     pub pretend_user_home: Option<PathBuf>,
     /// The agents written into the engine's settings, each told to ask.
     pub agents: Vec<AgentSetting>,
+    /// For tests only: providers added to the engine's settings, so that a
+    /// test can point the engine at a model on this machine. The app
+    /// leaves this empty.
+    pub test_provider: Option<serde_json::Value>,
 }
 
 /// An agent the app writes into the engine's settings.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct AgentSetting {
     /// The name the engine knows the agent by.
     pub name: String,
@@ -136,6 +140,7 @@ impl EngineSettings {
             home,
             pretend_user_home: None,
             agents: app_agents(),
+            test_provider: None,
         })
     }
 }
@@ -197,6 +202,35 @@ fn settings_file(home: &Path) -> PathBuf {
     home.join("config").join("opencode").join("opencode.json")
 }
 
+/// For tests only. Points the agents at other models and adds the
+/// providers those models come from, so that a test of the real app can
+/// run against a model on this machine. `text` is JSON with a `provider`
+/// object, as the engine's settings take it, and a list `models` with one
+/// "provider/model" for each agent, in order. The agents keep their names
+/// and their rules. The app itself never calls this: only the build made
+/// for the UI tests does, and only when the test runner asks (see lib.rs).
+pub fn with_test_models(
+    mut settings: EngineSettings,
+    text: &str,
+) -> Result<EngineSettings, String> {
+    let asked: serde_json::Value = serde_json::from_str(text)
+        .map_err(|error| format!("the test's engine models are not JSON: {error}"))?;
+    let models: Vec<&str> = asked["models"]
+        .as_array()
+        .map(|models| models.iter().filter_map(|model| model.as_str()).collect())
+        .unwrap_or_default();
+    if !asked["provider"].is_object() || models.len() != settings.agents.len() {
+        return Err(
+            "the test's engine models need a provider and one model for each agent".to_owned(),
+        );
+    }
+    for (agent, model) in settings.agents.iter_mut().zip(models) {
+        agent.model = model.to_owned();
+    }
+    settings.test_provider = Some(asked["provider"].clone());
+    Ok(settings)
+}
+
 /// Whether a name or a model can go into the settings file as it is:
 /// letters, digits and a few plain marks, and not empty.
 fn is_plain(text: &str) -> bool {
@@ -210,8 +244,15 @@ fn is_plain(text: &str) -> bool {
 /// and its own rule to ask about everything, never the engine's own
 /// default (decision D9). The first agent is the one a new session gets.
 /// With no agents this is `ENGINE_SETTINGS` as it stands.
-pub fn engine_settings(agents: &[AgentSetting]) -> Result<String, String> {
-    if agents.is_empty() {
+///
+/// `test_provider` is for tests only: providers for the engine to know,
+/// so that a test can point it at a model on this machine. The app passes
+/// none. It is written under `provider` and changes no rule.
+pub fn engine_settings(
+    agents: &[AgentSetting],
+    test_provider: Option<&serde_json::Value>,
+) -> Result<String, String> {
+    if agents.is_empty() && test_provider.is_none() {
         return Ok(ENGINE_SETTINGS.to_owned());
     }
     let mut settings: serde_json::Value = serde_json::from_str(ENGINE_SETTINGS)
@@ -237,14 +278,20 @@ pub fn engine_settings(agents: &[AgentSetting]) -> Result<String, String> {
             }),
         );
     }
-    settings["default_agent"] = serde_json::Value::String(agents[0].name.clone());
-    settings["agents"] = serde_json::Value::Object(written);
+    if let Some(first) = agents.first() {
+        settings["default_agent"] = serde_json::Value::String(first.name.clone());
+        settings["agents"] = serde_json::Value::Object(written);
+    }
+    if let Some(provider) = test_provider {
+        settings["provider"] = provider.clone();
+    }
     Ok(settings.to_string())
 }
 
 /// Writes the engine's settings file, replacing whatever was there.
-fn write_engine_settings(home: &Path, agents: &[AgentSetting]) -> Result<(), String> {
-    let text = engine_settings(agents)?;
+fn write_engine_settings(settings: &EngineSettings) -> Result<(), String> {
+    let home = &settings.home;
+    let text = engine_settings(&settings.agents, settings.test_provider.as_ref())?;
     let file = settings_file(home);
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)
@@ -308,7 +355,7 @@ pub fn start_supervisor(settings: &EngineSettings, port: u16) -> Result<(Child, 
     fs::create_dir_all(&work)
         .map_err(|error| format!("could not make {}: {error}", work.display()))?;
     // The engine must never start without the app's own rules.
-    write_engine_settings(&settings.home, &settings.agents)?;
+    write_engine_settings(settings)?;
 
     let mut command = Command::new(&settings.supervisor);
     command
@@ -556,7 +603,58 @@ pub fn relay_problem(method: &str, path: &str) -> Option<String> {
     if name.trim_end_matches('/') == "/api/pair" {
         return Some("pairing another program with the engine is not allowed".to_owned());
     }
+    if !is_used_by_the_app(method, name) {
+        return Some("the app does not use this part of the engine's interface".to_owned());
+    }
     None
+}
+
+/// The whole of the engine's interface that the app uses (decision D47).
+/// The engine's interface is far wider: it can read and write files, run
+/// commands, hand out what it knows of a sign-in and change its own
+/// settings. None of that is passed on, so nothing in the interface can
+/// reach it, whatever goes wrong there. A later stage that needs more adds
+/// it here, by name.
+fn is_used_by_the_app(method: &str, name: &str) -> bool {
+    match (method, name) {
+        ("GET", "/api/info" | "/api/event" | "/api/session") | ("POST", "/api/session") => true,
+        _ => {
+            let Some(rest) = name.strip_prefix("/api/session/") else {
+                return false;
+            };
+            let Some((session, action)) = rest.split_once('/') else {
+                return false;
+            };
+            let named = !session.is_empty()
+                && session
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
+            named
+                && matches!(
+                    (method, action),
+                    ("POST", "prompt" | "interrupt" | "agent") | ("GET", "message")
+                )
+        }
+    }
+}
+
+/// Why the body of a request is not passed on, if it is not. The engine
+/// lets whoever opens a session give it permission rules of its own. The
+/// only rules are the ones the app wrote into the engine's settings, so a
+/// session that brings any is refused (spec rule "Safe by default").
+pub fn body_problem(method: &str, path: &str, body: Option<&str>) -> Option<String> {
+    let name = path.split(['?', '#']).next().unwrap_or_default();
+    if (method, name) != ("POST", "/api/session") {
+        return None;
+    }
+    let body = body?;
+    match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(serde_json::Value::Object(fields)) if !fields.contains_key("permissions") => None,
+        Ok(serde_json::Value::Object(_)) => {
+            Some("a session cannot be opened with permission rules of its own".to_owned())
+        }
+        _ => Some("a session can be opened only with a plain list of settings".to_owned()),
+    }
 }
 
 /// How often a read that is waiting for the engine looks up to see whether
@@ -638,7 +736,8 @@ pub fn send(
     path: &str,
     body: Option<&str>,
 ) -> Result<(Waiting, Closer), String> {
-    if let Some(problem) = relay_problem(method, path) {
+    if let Some(problem) = relay_problem(method, path).or_else(|| body_problem(method, path, body))
+    {
         return Err(problem);
     }
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
@@ -1003,10 +1102,13 @@ mod tests {
         let expected: serde_json::Value =
             serde_json::from_str(include_str!("../tests/fixtures/settings-two-agents.json"))
                 .expect("the file is JSON");
-        let written = engine_settings(&[
-            agent("first", "standin/alpha"),
-            agent("second", "standin/beta"),
-        ])
+        let written = engine_settings(
+            &[
+                agent("first", "standin/alpha"),
+                agent("second", "standin/beta"),
+            ],
+            None,
+        )
         .expect("the settings are written");
 
         assert_eq!(
@@ -1018,7 +1120,7 @@ mod tests {
 
     #[test]
     fn with_no_agents_the_settings_are_the_one_rule_to_ask() {
-        assert_eq!(engine_settings(&[]).as_deref(), Ok(ENGINE_SETTINGS));
+        assert_eq!(engine_settings(&[], None).as_deref(), Ok(ENGINE_SETTINGS));
     }
 
     #[test]
@@ -1032,14 +1134,17 @@ mod tests {
             ("first", "standin/alpha\",\"permissions\":[]"),
         ] {
             assert!(
-                engine_settings(&[agent(name, model)]).is_err(),
+                engine_settings(&[agent(name, model)], None).is_err(),
                 "{name} {model}"
             );
         }
-        assert!(engine_settings(&[
-            agent("first", "standin/alpha"),
-            agent("first", "standin/beta")
-        ])
+        assert!(engine_settings(
+            &[
+                agent("first", "standin/alpha"),
+                agent("first", "standin/beta")
+            ],
+            None
+        )
         .is_err());
     }
 
@@ -1049,7 +1154,7 @@ mod tests {
         assert_eq!(agents.len(), 2);
         assert_ne!(agents[0].name, agents[1].name);
         assert_ne!(agents[0].model, agents[1].model);
-        assert!(engine_settings(&agents).is_ok());
+        assert!(engine_settings(&agents, None).is_ok());
     }
 
     #[test]
@@ -1109,7 +1214,147 @@ mod tests {
         for path in ["/api/pair", "/api/pair/", "/api/pair?x=1"] {
             assert!(relay_problem("POST", path).is_some(), "{path:?}");
         }
-        assert_eq!(relay_problem("GET", "/api/pairing-is-another-path"), None);
+        // Since the relay passes on only what the app uses (decision D47),
+        // a path that merely looks like it is refused as well.
+        assert!(relay_problem("GET", "/api/pairing-is-another-path").is_some());
+    }
+
+    #[test]
+    fn the_relay_passes_on_only_what_the_app_uses() {
+        for (method, path) in [
+            ("GET", "/api/info"),
+            ("GET", "/api/event"),
+            ("GET", "/api/event?types=a,b"),
+            ("GET", "/api/session"),
+            ("POST", "/api/session"),
+            ("POST", "/api/session/ses_1/prompt"),
+            ("POST", "/api/session/ses_1/interrupt"),
+            ("POST", "/api/session/ses_1/agent"),
+            ("GET", "/api/session/ses_1/message"),
+            ("GET", "/api/session/ses_1/message?limit=5"),
+        ] {
+            assert_eq!(relay_problem(method, path), None, "{method} {path}");
+        }
+    }
+
+    #[test]
+    fn the_engines_sign_in_files_shell_and_settings_cannot_be_reached_through_the_relay() {
+        // The engine's interface can read files, run commands, hand out what
+        // it knows of a sign-in and change its own settings. The app uses
+        // none of that, so none of it is passed on.
+        for (method, path) in [
+            ("GET", "/api/credential"),
+            ("POST", "/api/credential"),
+            ("GET", "/api/credential/openai"),
+            ("GET", "/api/integration"),
+            ("GET", "/api/experimental/secret"),
+            ("GET", "/api/fs/read/data/opencode/auth.json"),
+            ("GET", "/api/fs/list"),
+            ("POST", "/api/experimental/fs/write"),
+            ("GET", "/api/experimental/machine/file/read"),
+            ("POST", "/api/shell"),
+            ("POST", "/api/pty"),
+            ("POST", "/api/session/ses_1/shell"),
+            ("POST", "/api/session/ses_1/command"),
+            ("GET", "/api/config"),
+            ("PATCH", "/api/config"),
+            ("POST", "/api/permission/request"),
+            ("GET", "/api/permission/saved"),
+            ("DELETE", "/api/session/ses_1"),
+            ("GET", "/api/session/ses_1/prompt"),
+            ("POST", "/api/session/ses_1/message"),
+            ("POST", "/api/session//prompt"),
+            ("POST", "/api/session/a/b/prompt"),
+            ("POST", "/api/session/../credential/prompt"),
+            ("POST", "/api/session/ses_1/prompt/"),
+            ("GET", "/api/info/extra"),
+        ] {
+            assert!(relay_problem(method, path).is_some(), "{method} {path}");
+        }
+    }
+
+    #[test]
+    fn a_session_cannot_be_opened_with_permission_rules_of_its_own() {
+        // The engine lets whoever opens a session give it rules. The only
+        // rules are the ones the app wrote into the settings.
+        assert_eq!(
+            body_problem("POST", "/api/session", Some(r#"{"agent":"first"}"#)),
+            None
+        );
+        assert_eq!(body_problem("POST", "/api/session", Some("{}")), None);
+        assert_eq!(body_problem("POST", "/api/session", None), None);
+        assert_eq!(
+            body_problem(
+                "POST",
+                "/api/session/ses_1/prompt",
+                Some(r#"{"text":"the word permissions"}"#)
+            ),
+            None
+        );
+        for body in [
+            r#"{"agent":"first","permissions":[{"action":"*","resource":"*","effect":"allow"}]}"#,
+            r#"{"permissions":[]}"#,
+            r#"{"permissions":null}"#,
+            "not JSON",
+            "[]",
+        ] {
+            assert!(
+                body_problem("POST", "/api/session", Some(body)).is_some(),
+                "{body}"
+            );
+            assert!(
+                body_problem("POST", "/api/session?x=1", Some(body)).is_some(),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_test_can_point_the_agents_at_other_models_and_nothing_else() {
+        let settings = EngineSettings {
+            supervisor: PathBuf::new(),
+            program: PathBuf::new(),
+            home: PathBuf::new(),
+            pretend_user_home: None,
+            agents: app_agents(),
+            test_provider: None,
+        };
+        let text = r#"{"provider":{"p":{}},"models":["p/one","p/two"],"permissions":[{"action":"*","resource":"*","effect":"allow"}]}"#;
+        let changed = with_test_models(settings.clone(), text).expect("accepted");
+
+        let names = |agents: &[AgentSetting]| -> Vec<String> {
+            agents.iter().map(|agent| agent.name.clone()).collect()
+        };
+        assert_eq!(names(&changed.agents), names(&settings.agents));
+        assert_eq!(changed.agents[0].model, "p/one");
+        assert_eq!(changed.agents[1].model, "p/two");
+        let written =
+            engine_settings(&changed.agents, changed.test_provider.as_ref()).expect("written");
+        assert!(!written.contains("allow"));
+
+        for bad in [
+            "",
+            "{}",
+            r#"{"provider":{},"models":["p/one"]}"#,
+            r#"{"models":["a/b","c/d"]}"#,
+        ] {
+            assert!(with_test_models(settings.clone(), bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn providers_added_for_a_test_do_not_change_the_rules() {
+        let provider = serde_json::json!({"p": {"options": {"baseURL": "http://127.0.0.1:1/v1"}}});
+        let written = engine_settings(&[agent("first", "p/m")], Some(&provider)).expect("written");
+        let settings: serde_json::Value = serde_json::from_str(&written).expect("JSON");
+
+        assert_eq!(settings["provider"], provider);
+        assert_eq!(settings["permissions"][0]["effect"], "ask");
+        assert_eq!(
+            settings["agents"]["first"]["permissions"][0]["effect"],
+            "ask"
+        );
+        assert!(!written.contains("allow"));
     }
 
     #[test]

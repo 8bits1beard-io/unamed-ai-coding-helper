@@ -119,7 +119,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - The settings the app writes contain no `allow` rule.
   - Asked to run a shell command, an agent with these settings does not run it without a permission request.
 - Checks: the tests pass on both systems.
-- Status: done in its pull request (D46). The "ask" rule for the whole engine came first, in T0.2-06 (D45).
+- Status: done, pull request 24 (D46). The "ask" rule for the whole engine came first, in T0.2-06 (D45).
 
 ### T0.2-08 Read the session record
 
@@ -149,7 +149,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Checks:
   - The tests pass on both systems.
   - Joshua installs the build from the GitHub run and sends one real message to each agent.
-- Status: open
+- Status: done in its pull request (D47), except the last check, which is Joshua's: install the build and send one real message to each agent. The relay now passes on only what the app uses.
 
 ### T0.2-11 End of the stage
 

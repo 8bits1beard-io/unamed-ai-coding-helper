@@ -66,6 +66,8 @@ export type StandInOptions = {
    * the request already carries a tool's result, the usual reply is sent.
    */
   callTool?: { name: string; input: object };
+  /** The port to listen on. Left out, a free one is found. */
+  port?: number;
 };
 
 /**
@@ -211,7 +213,7 @@ export function startStandIn(options: StandInOptions = {}): Promise<StandIn> {
 
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(options.port ?? 0, "127.0.0.1", () => {
       const { port } = server.address() as AddressInfo;
       resolve({
         url: `http://127.0.0.1:${port}/v1`,
