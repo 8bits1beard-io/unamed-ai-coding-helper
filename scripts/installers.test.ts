@@ -38,7 +38,7 @@ test("accepts a folder that holds the expected installer", () => {
 
   expect(
     installerProblem(expected, [
-      { name: "Some App_1.2.3_aarch64.dmg", bytes: 5_000_000 },
+      { name: "Some App_1.2.3_aarch64.dmg", bytes: 150_000_000 },
     ]),
   ).toBeNull();
 });
@@ -50,7 +50,7 @@ test("ignores the helper files Tauri leaves beside a macOS installer", () => {
     installerProblem(expected, [
       { name: "bundle_dmg.sh", bytes: 12_000 },
       { name: "icon.icns", bytes: 90_000 },
-      { name: "Some App_1.2.3_aarch64.dmg", bytes: 5_000_000 },
+      { name: "Some App_1.2.3_aarch64.dmg", bytes: 150_000_000 },
     ]),
   ).toBeNull();
 });
@@ -60,7 +60,7 @@ test("rejects an installer with another version in its name", () => {
 
   expect(
     installerProblem(expected, [
-      { name: "Some App_1.2.2_aarch64.dmg", bytes: 5_000_000 },
+      { name: "Some App_1.2.2_aarch64.dmg", bytes: 150_000_000 },
     ]),
   ).toContain("Some App_1.2.3_aarch64.dmg");
 });
@@ -70,20 +70,36 @@ test("rejects an installer for another kind of processor", () => {
 
   expect(
     installerProblem(expected, [
-      { name: "Some App_1.2.3_arm64-setup.exe", bytes: 5_000_000 },
+      { name: "Some App_1.2.3_arm64-setup.exe", bytes: 150_000_000 },
     ]),
   ).not.toBeNull();
 });
 
 test("rejects an empty folder, a second installer and an installer too small to be real", () => {
   const expected = expectedInstaller("darwin", "arm64", product);
-  const good = { name: "Some App_1.2.3_aarch64.dmg", bytes: 5_000_000 };
+  const good = { name: "Some App_1.2.3_aarch64.dmg", bytes: 150_000_000 };
 
   expect(installerProblem(expected, [])).not.toBeNull();
   expect(
-    installerProblem(expected, [good, { name: "other.dmg", bytes: 5_000_000 }]),
+    installerProblem(expected, [
+      good,
+      { name: "other.dmg", bytes: 150_000_000 },
+    ]),
   ).not.toBeNull();
   expect(installerProblem(expected, [{ ...good, bytes: 2000 }])).not.toBeNull();
+});
+
+test("rejects an installer too small to hold the engine", () => {
+  const expected = expectedInstaller("win32", "x64", product);
+  const name = "Some App_1.2.3_x64-setup.exe";
+
+  // The size of the installers before the engine was added: about 2 MB.
+  const problem = installerProblem(expected, [{ name, bytes: 2_600_000 }]);
+  expect(problem).toContain("engine");
+  expect(installerProblem(expected, [{ name, bytes: 49_000_000 }])).toContain(
+    "engine",
+  );
+  expect(installerProblem(expected, [{ name, bytes: 60_000_000 }])).toBeNull();
 });
 
 test("rejects a platform with no installer", () => {

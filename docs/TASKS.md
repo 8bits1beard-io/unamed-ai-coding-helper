@@ -46,7 +46,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - `npm run build:local` passes on this machine with the engine in place.
   - In the GitHub runs, both installers are built and each contains the engine. The installer check fails if the engine is missing.
   - The engine file placed by the script, asked for its version, answers 2.6.6 on both systems.
-- Status: open
+- Status: done in its pull request (D39). The size of the installers is recorded once the GitHub run has built them.
 
 ### T0.2-02 Start and stop the engine with the app
 

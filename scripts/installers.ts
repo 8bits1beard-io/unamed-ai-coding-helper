@@ -34,6 +34,13 @@ const INSTALLERS: Record<string, (product: Product) => Installer> = {
 /** A real installer holds the whole app. Anything smaller than this is not one. */
 const SMALLEST_REAL_INSTALLER = 500_000;
 
+/**
+ * An installer holds the engine, which is over 230 MB before it is packed
+ * and over 100 MB packed. The app without it made an installer of about
+ * 2 MB. Anything smaller than this cannot have the engine inside.
+ */
+const SMALLEST_WITH_ENGINE = 50_000_000;
+
 /** The installer for a platform and processor, or undefined if none is decided. */
 export function expectedInstaller(
   platform: string,
@@ -72,6 +79,12 @@ export function installerProblem(
   }
   if (installers[0].bytes < SMALLEST_REAL_INSTALLER) {
     return `"${expected.file}" is only ${installers[0].bytes} bytes, too small to be a real installer`;
+  }
+  if (installers[0].bytes < SMALLEST_WITH_ENGINE) {
+    return (
+      `"${expected.file}" is only ${installers[0].bytes} bytes, ` +
+      "too small to hold the engine"
+    );
   }
   return null;
 }

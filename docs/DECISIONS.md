@@ -367,3 +367,16 @@ All decided by Joshua on 2026-12-23, after reading the task list for stage 0.2.
   - The engine keeps its files under the folders named by `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME`. Pointed at a temporary folder, it used that folder. Seen on macOS only.
   - Without that, the engine cannot even print its version inside the sandbox, because it first opens a log file under `~/.local/share/opencode`.
   - Sign-in is `opencode auth login [target]`. The exact line for the bundled engine is given to Joshua once T0.2-02 has fixed the engine's folders.
+
+## D39. How the engine gets inside the app (2026-12-23, task T0.2-01)
+
+- **Source.** Two optional npm dependencies, each pinned to exactly 2.6.6: `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`. npm installs only the one for the system it runs on. Each package holds one program and its `package.json`, and runs no install script. `package-lock.json` records a SHA-512 checksum for each package.
+- **Placing.** `scripts/place-engine.ts` copies the program for the current system to `src-tauri/binaries/`, under the name Tauri expects for a program that ships with the app (`opencode-aarch64-apple-darwin`, `opencode-x86_64-pc-windows-msvc.exe`). That folder is not committed. It runs at the start of `npm run build`, which every build and check command already runs, so no new command was needed.
+- **Checksums.** The script copies nothing unless the program's SHA-256 checksum is the one recorded in `scripts/engine.ts`, and it removes a wrong file already in place. Taken on 2026-12-23 from the packages on `registry.npmjs.org`:
+  - macOS, Apple Silicon: `6cf372013e95085a93ebfad70addd126c32fa7c4792d3c933021fb38f158756f`, 235,042,336 bytes.
+  - Windows, x64: `0288c42bedd7c7694e382157f9cbb1b1ea98881b90247ba6c993eed02539cb9b`, 273,736,584 bytes.
+  - A new engine version means new checksums. Only Joshua changes the version (AGENTS.md).
+- **In the app.** `src-tauri/tauri.conf.json` lists `binaries/opencode` under `bundle.externalBin`. Tauri puts the program beside the app's own program in every build and inside every installer.
+- **The installer check** now refuses an installer smaller than 50 MB, because one that small cannot hold the engine. Without the engine the installers were about 2 MB. Their size with the engine is written in the log of `docs/PROGRESS.md` once a GitHub run has built them.
+- **The version check.** A test places the engine and runs it with `--version`. It answers `opencode v2.6.6`. The test gives the engine folders of its own through the four `XDG_*_HOME` settings (D38).
+- **License.** Both packages are MIT, and the license check counts them as part of the app. The MIT notice of OpenCode must be shown with the app. That is the "Licenses" screen of F-PLAT-2, built in a later stage; until then no installer is given to anyone but Joshua.
