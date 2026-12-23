@@ -4,7 +4,7 @@ Author: Joshua Walderbach
 
 The ordered task list for the current stage. Each task follows the cycle in section 4 of `docs/BUILD_PLAN.md`. A task is done only when every check listed under it passes.
 
-Status: stage 0.2 was written on 2026-12-23 and waits for Joshua to read it. Stage 0.1, further down, is complete and was approved by Joshua on 2026-12-20.
+Status: Joshua approved the stage 0.2 list on 2026-12-23 with one change: the real dollar check moves to stage 0.4 (decision D38). Stage 0.1, further down, is complete and was approved by Joshua on 2026-12-20.
 
 ## Stage 0.2 Engine (the gate)
 
@@ -13,7 +13,7 @@ Covers F-ENG-1 to F-ENG-3 and the first slice of F-CHAT-1 (build plan section 7,
 Working choices for this stage, each to be confirmed by its task and recorded in `docs/DECISIONS.md`:
 
 - **Where the engine files come from.** The npm packages `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`, both exactly 2.6.6, MIT, published from `github.com/anomalyco/opencode`. Each holds the engine program for one system and runs no install script. They come from `registry.npmjs.org`, which the sandbox already allows, and `package-lock.json` pins their checksums. The same files are also on the project's GitHub release page, which would need a new network address.
-- **A stand-in model for the tests.** The automated tests do not call a real model. A small local program, used by tests only, plays the part of two models: it streams a fixed reply and reports token counts, and the test settings give each model a price. This keeps the tests free, repeatable, and able to run in the GitHub runs on both systems with no key. A real model is used twice: once by Joshua with a per-token key (T0.2-09), and when he tries the chat screen.
+- **A stand-in model for the tests.** The automated tests do not call a real model. A small local program, used by tests only, plays the part of two models: it streams a fixed reply and reports token counts, and the test settings give each model a price. This keeps the tests free, repeatable, and able to run in the GitHub runs on both systems with no key. A real model is used once in this stage: when Joshua tries the chat screen, signed in with his ChatGPT plan (D38).
 - **Where tests run.** `npm run check` and `npm run build:local` run on this machine inside the sandbox. The UI test runs in the GitHub runs only (D36). Whether a test that starts the engine can run inside the sandbox is not known yet; T0.2-02 finds out.
 - **The engine never uses the user's own OpenCode files.** The app gives the engine its own folders for settings and data, so an OpenCode installed on the same machine is neither read nor changed.
 
@@ -23,8 +23,16 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Work: this list, through the normal cycle. It also corrects the log of stage 0.1 in two places (see the log entry of 2026-12-23 in `docs/PROGRESS.md`). No code.
 - Checks:
   - The GitHub jobs pass and a Codex review arrives.
-  - Joshua reads the list. He has not approved it yet.
-- Status: written, in its pull request.
+  - Joshua reads the list. He approved it on 2026-12-23 with one change (D38).
+- Status: done, pull request 16. Codex reviewed with no findings.
+
+### T0.2-00a The saved guard fix, two allow rules, and Joshua's decisions
+
+- Serves: build plan section 4 (protected files) and D36.
+- Work: Joshua applied one change to the guard and the settings: the push fix saved in `docs/pending/`, and two exact rules that let the engine packages and the client be added without asking. The agent adds the saved tests, removes the saved files, and records Joshua's decisions for the stage as D38, with a note in `docs/pending/build-plan.md` for his next edit of the build plan.
+- Tests written first: the eighteen push forms saved with the fix, which failed until the guard was changed.
+- Checks: `npm run check` passes; the GitHub jobs pass; a Codex review arrives.
+- Status: done in its pull request.
 
 ### T0.2-01 The engine inside the app
 
@@ -124,23 +132,20 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Checks: the tests pass on both systems.
 - Status: open
 
-### T0.2-09 Real dollar figures with a per-token key (needs Joshua)
+### T0.2-09 Real dollar figures with a per-token key (moved to stage 0.4)
 
-- Serves: build plan stage 0.2, sixth point. Spec question Q4.
-- Work: with Joshua present, one short session on a real model, using his per-token key from the operating system keychain. Compare the cost the engine reports with the provider's published prices for the tokens used. Record the figures and the answer to Q4 in `docs/DECISIONS.md`. The key is never typed into the conversation, written to a file or shown.
-- Checks:
-  - The cost reported is not zero and matches the published prices for the tokens counted, or the difference is explained.
-  - Run once, by hand. It is not part of `npm run check` or the GitHub runs.
-- This task waits for Joshua. An unattended run skips it and goes on, because T0.2-10 does not depend on it.
-- Status: open, waiting for Joshua
+- Joshua moved this task to stage 0.4 on 2026-12-23 (D38), because he has monthly plans and no per-token key. The stage 0.2 tag does not wait for it. Spec question Q4 stays open until then.
+- For the task list of stage 0.4: with Joshua present, one short session on a real model, using a per-token key from the keychain. Compare the cost the engine reports with the provider's published prices for the tokens used, and record the figures and the answer to Q4 in `docs/DECISIONS.md`. Run once, by hand, not in `npm run check` or the GitHub runs.
+- Status: moved to stage 0.4
 
 ### T0.2-10 A plain chat screen
 
 - Serves: build plan stage 0.2, seventh point. The first slice of F-CHAT-1. Later stages replace it.
-- Work: one screen in the app. Joshua types a message, picks one of two agents, and sees the reply arrive from the bundled engine, with its token count when it finishes. No styling. If the engine cannot start, has the wrong version or returns an error, the screen says so in plain words. Which two models the two agents use in the real app, and how the key reaches the engine before the key screens of stage 0.4 exist, are for Joshua to decide (see "Waiting on Joshua").
+- Work: one screen in the app. Joshua types a message, picks one of two agents, and sees the reply arrive from the bundled engine, with its token count when it finishes. No styling. If the engine cannot start, has the wrong version, is not signed in or returns an error, the screen says so in plain words. In the real app the two agents use `openai/gpt-6.3-astra` and `openai/gpt-6.1-terra` through Joshua's ChatGPT plan sign-in (D38). Joshua signs the bundled engine in himself with one command, which the agent gives him. The engine keeps that sign-in in its own file; the app never reads, copies or shows it.
 - Tests written first:
   - With a pretend engine connection: typing a message and choosing an agent sends that message to that agent; the reply appears as it arrives; the token count appears when it finishes; an error is shown as an error.
   - UI test, in the GitHub runs, with the real engine and the stand-in model: type a message, pick the second agent, see the fixed reply and its token count. A screenshot is saved.
+  - After a full session, the app has not opened the engine's sign-in file, and nothing from it is in anything the app wrote or printed.
 - Checks:
   - The tests pass on both systems.
   - Joshua installs the build from the GitHub run and sends one real message to each agent.
@@ -151,7 +156,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Serves: build plan section 7, "Each stage ends with a tag".
 - Work: write the stage summary in `docs/PROGRESS.md`, including a plain statement that the engine passed the gate or did not. Tag `v0.2.0`.
 - Checks:
-  - Every task above is done, or T0.2-09 alone still waits for Joshua and the summary says so.
+  - Every task above is done. T0.2-09 is not among them: it moved to stage 0.4 (D38).
   - The tag's run produced both installers, each with the engine inside.
 - Status: open
 

@@ -351,3 +351,19 @@ Decided by Joshua on 2026-12-22, after the sandbox was tried. It changes parts o
   - Section 9 records that branch protection was turned on during stage 0.1, and lists Joshua's standing tasks for protected files and the network list.
 - Read back on 2026-12-22 to match section 9: the required checks on `main` are "Checks on macOS", "Checks on Windows" and "Secret scan".
 - Codex is expected to flag these edits under the rule against editing the spec and the build plan. The answer is this entry, and the finding goes on the "Needs Joshua's review" list.
+
+## D38. Stage 0.2: Joshua's decisions before the work starts (2026-12-23)
+
+All decided by Joshua on 2026-12-23, after reading the task list for stage 0.2.
+
+- **The task list stands**, with the change below.
+- **The engine files come from npm.** The packages `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`, exactly 2.6.6, MIT, from `registry.npmjs.org`, which is already on the network list. No address is added. The same files on the GitHub release would have needed `release-assets.githubusercontent.com`.
+- **Two exact commands may add packages without asking.** The allow list gained one rule for the two engine packages and one for `@opencode/client` 2.6.6, each naming the package and the version and switching off install scripts. Joshua applied them himself, with the guard fix that had been saved in `docs/pending/` (D36): a push may now go only to `origin` and name only a task branch, a version tag or `HEAD`.
+- **The real dollar check moves to stage 0.4.** Joshua has monthly plans and no per-token key. Task T0.2-09 leaves stage 0.2 and joins stage 0.4, where the key screens are built. The stage 0.2 tag does not wait for it. Spec question Q4 stays open until then. The build plan still lists the check under stage 0.2; `docs/pending/build-plan.md` holds the change for Joshua's next edit of the protected files.
+- **The chat screen of T0.2-10 uses OpenAI through Joshua's ChatGPT plan sign-in, not a key.** The two agents use `openai/gpt-6.3-astra` and `openai/gpt-6.1-terra`. With a plan sign-in the engine reports every cost as 0 and still counts tokens (spec section 4), so the screen shows tokens.
+- **A known exception to "secrets in the keychain or in memory only", until stage 0.4.** A plan sign-in is stored by the engine itself, in a file inside the engine's data folder. Joshua accepts that file, in the app's own engine folder, for stage 0.2 and 0.3. The limits: Joshua signs in himself with one command; the app never reads, copies, moves or shows that file; and nothing from it appears in a log, a setting or an error message. T0.2-10 has a test for this. Stage 0.4 decides where sign-ins and keys live for good.
+- **Agreed for later:** when the app needs a per-token key before the key screens exist, it reads one named keychain entry and nothing else.
+- Found while preparing this, with the OpenCode 2.6.6 on Joshua's Mac, reading help only:
+  - The engine keeps its files under the folders named by `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME`. Pointed at a temporary folder, it used that folder. Seen on macOS only.
+  - Without that, the engine cannot even print its version inside the sandbox, because it first opens a log file under `~/.local/share/opencode`.
+  - Sign-in is `opencode auth login [target]`. The exact line for the bundled engine is given to Joshua once T0.2-02 has fixed the engine's folders.
