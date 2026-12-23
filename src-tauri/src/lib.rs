@@ -7,8 +7,10 @@ use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 pub mod engine;
+pub mod relay;
 
 use engine::{Engine, EngineSettings};
+use relay::{Opened, Relay};
 
 // The test driver lets another program control the app, so it must never be
 // in a build that users install.
@@ -104,6 +106,61 @@ fn start_engine(shared: SharedEngine, settings: Result<EngineSettings, String>) 
     });
 }
 
+/// The replies open between the interface and the engine.
+type SharedRelay = Arc<Relay>;
+
+/// Runs work that waits on the engine away from the threads that serve
+/// the window.
+async fn off_the_window<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| "the request to the engine was cut short".to_owned())?
+}
+
+/// Sends a request from the interface to the engine and opens the reply
+/// (decision D44). The interface names a method, a path and a body. The
+/// address and the password are added here and never given to it.
+#[tauri::command]
+async fn engine_open(
+    engine: tauri::State<'_, SharedEngine>,
+    relay: tauri::State<'_, SharedRelay>,
+    method: String,
+    path: String,
+    body: Option<String>,
+) -> Result<Opened, String> {
+    let access = match engine.lock() {
+        Ok(state) => match &*state {
+            EngineState::Running(engine) => Some(engine.access()),
+            _ => None,
+        },
+        Err(_) => None,
+    };
+    let (port, password) = access.ok_or_else(|| "the engine is not running".to_owned())?;
+    let relay = Arc::clone(&relay);
+    off_the_window(move || relay.open(port, &password, &method, &path, body.as_deref())).await
+}
+
+/// The next piece of an open reply, as raw bytes. An empty piece means the
+/// reply has ended.
+#[tauri::command]
+async fn engine_read(
+    relay: tauri::State<'_, SharedRelay>,
+    id: u64,
+) -> Result<tauri::ipc::Response, String> {
+    let relay = Arc::clone(&relay);
+    off_the_window(move || relay.read(id))
+        .await
+        .map(tauri::ipc::Response::new)
+}
+
+/// Closes a reply the interface no longer wants.
+#[tauri::command]
+fn engine_close(relay: tauri::State<'_, SharedRelay>, id: u64) {
+    relay.close(id);
+}
+
 /// Stops the engine and waits until it is gone.
 fn stop_engine(shared: &SharedEngine) {
     if let Ok(mut state) = shared.lock() {
@@ -123,6 +180,8 @@ pub fn run() {
     let builder = tauri::Builder::default();
     let shared_engine = SharedEngine::default();
     let engine_at_exit = Arc::clone(&shared_engine);
+    let shared_relay = SharedRelay::default();
+    let relay_at_exit = Arc::clone(&shared_relay);
 
     // The UI tests control the app through this driver. It listens on a
     // local port, so it is built in only when asked for (see `ui-test` in
@@ -132,7 +191,13 @@ pub fn run() {
 
     builder
         .manage(Arc::clone(&shared_engine))
-        .invoke_handler(tauri::generate_handler![engine_status])
+        .manage(Arc::clone(&shared_relay))
+        .invoke_handler(tauri::generate_handler![
+            engine_status,
+            engine_open,
+            engine_read,
+            engine_close
+        ])
         .setup(move |app| {
             // The engine keeps its files in the app's own data folder.
             let settings = app
@@ -158,6 +223,7 @@ pub fn run() {
             // the window, or by the system. If the app fails instead, the
             // supervisor stops the engine (see engine.rs).
             if let tauri::RunEvent::Exit = event {
+                relay_at_exit.close_all();
                 stop_engine(&engine_at_exit);
             }
         });

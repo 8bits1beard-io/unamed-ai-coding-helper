@@ -97,7 +97,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Checks:
   - The engine, pointed at the stand-in, completes one request with no network access.
   - If engine 2.6.6 cannot be pointed at a local model at all, stop and tell Joshua. The fallback is tests that use a real model and a key, which changes where and how often they can run.
-- Status: done in its pull request (D43). The interface is OpenAI-compatible chat completions.
+- Status: done, pull request 22 (D43). The interface is OpenAI-compatible chat completions.
 
 ### T0.2-06 Send a prompt and receive the streamed reply
 
@@ -108,7 +108,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - A reply that stops half way is reported as an error, not shown as complete.
   - The license check passes with the new package.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: done in its pull request (D44). The client runs in the interface and reaches the engine through the backend, which keeps the address and the password.
 
 ### T0.2-07 Two agents on two models
 

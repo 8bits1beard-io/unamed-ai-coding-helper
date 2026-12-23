@@ -1,0 +1,232 @@
+// Copyright (C) 2026 Joshua Walderbach
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
+
+// Sending a prompt to the engine and receiving the reply as it streams
+// (build plan stage 0.2, third point). It talks to the engine through the
+// engine's own client package and nothing else (decision D17).
+//
+// The engine reports what happens in a session as a stream of events. This
+// file turns the events of one prompt into three things a screen can show:
+// a piece of the reply, a new attempt, and the end, which is either the
+// whole reply or an error. A reply that broke off is never the first kind.
+
+import { OpenCode, type OpenCodeEvent } from "@opencode/client";
+
+/** How the engine is reached. Nothing here is kept anywhere. */
+export type EngineConnection = {
+  /** The engine's address. */
+  baseUrl: string;
+  /** Headers sent with every request. */
+  headers?: Record<string, string>;
+  /** What carries the requests. Left out, the system's own is used. */
+  fetch?: typeof fetch;
+};
+
+/** One model of one provider. */
+export type ModelChoice = { providerID: string; id: string };
+
+/** Something that happened while a reply was arriving. */
+export type ReplyEvent =
+  /** The next piece of the reply. */
+  | { type: "piece"; text: string }
+  /**
+   * The model failed and the engine is trying again. The pieces so far
+   * belong to the failed attempt and are not part of the reply.
+   */
+  | { type: "retry"; attempt: number; message: string };
+
+/** A reply did not arrive whole. */
+export class ReplyFailed extends Error {
+  /** What had arrived when it failed. It is not a reply. */
+  readonly partial: string;
+
+  constructor(message: string, partial: string) {
+    super(message);
+    this.name = "ReplyFailed";
+    this.partial = partial;
+  }
+}
+
+/** A connection to the engine, for conversations. */
+export type Conversations = {
+  /** Opens a session that uses `model`. Returns the session's name. */
+  startSession(model: ModelChoice): Promise<string>;
+  /**
+   * Sends `text` to the session and waits for the reply. `show` is called
+   * with each piece as it arrives. Resolves with the whole reply. Rejects
+   * with `ReplyFailed` when the reply did not arrive whole.
+   */
+  ask(
+    sessionID: string,
+    text: string,
+    show: (event: ReplyEvent) => void,
+    options?: AskOptions,
+  ): Promise<string>;
+};
+
+/** Choices for one prompt. */
+export type AskOptions = {
+  /**
+   * How many times the engine may try again after the model fails. One
+   * more failure than this and the session is interrupted and the reply
+   * fails. Left out, the engine decides by itself when to give up, which
+   * can take minutes.
+   */
+  retries?: number;
+};
+
+/** The text of each attempt at a reply, by the engine's name for it. */
+class Attempts {
+  private readonly texts = new Map<string, string>();
+
+  add(attempt: string, piece: string): void {
+    this.texts.set(attempt, (this.texts.get(attempt) ?? "") + piece);
+  }
+
+  /** The engine's own full text for an attempt replaces the joined pieces. */
+  settle(attempt: string, text: string, ordinal: number): void {
+    if (ordinal === 0) {
+      this.texts.set(attempt, text);
+    }
+  }
+
+  drop(attempt: string): void {
+    this.texts.delete(attempt);
+  }
+
+  all(): string {
+    return [...this.texts.values()].join("");
+  }
+}
+
+export function connectToEngine(connection: EngineConnection): Conversations {
+  const client = OpenCode.make({
+    baseUrl: connection.baseUrl,
+    headers: connection.headers,
+    fetch: connection.fetch,
+  });
+
+  async function startSession(model: ModelChoice): Promise<string> {
+    const session = await client.session.create({ model });
+    return session.id;
+  }
+
+  async function ask(
+    sessionID: string,
+    text: string,
+    show: (event: ReplyEvent) => void,
+    options: AskOptions = {},
+  ): Promise<string> {
+    const attempts = new Attempts();
+    let gaveUp = false;
+    const giveUpAfter = (attempt: number) => {
+      // The engine numbers the attempt it is about to make, from 2.
+      gaveUp = options.retries !== undefined && attempt - 1 > options.retries;
+      return gaveUp;
+    };
+    const events = client.event.subscribe()[Symbol.asyncIterator]();
+
+    try {
+      // The engine reports events only to a stream that is already open, so
+      // the prompt must not go in before the stream is. The first thing the
+      // engine sends on a stream is the news that it is connected.
+      let next = await events.next();
+      await client.session.prompt({ sessionID, text });
+
+      for (;;) {
+        if (next.done) {
+          throw new ReplyFailed(
+            "The engine stopped reporting before the reply was complete.",
+            attempts.all(),
+          );
+        }
+        const outcome = read(
+          next.value,
+          sessionID,
+          attempts,
+          show,
+          giveUpAfter,
+        );
+        if (outcome !== undefined) {
+          return outcome;
+        }
+        next = await events.next();
+      }
+    } catch (error) {
+      if (error instanceof ReplyFailed) {
+        throw error;
+      }
+      throw new ReplyFailed(
+        error instanceof Error ? error.message : String(error),
+        attempts.all(),
+      );
+    } finally {
+      if (gaveUp) {
+        // Stop the engine trying again for a reply nobody is waiting for.
+        await client.session.interrupt({ sessionID }).catch(() => {});
+      }
+      await events.return?.(undefined);
+    }
+  }
+
+  return { startSession, ask };
+}
+
+/**
+ * Takes one event in. Returns the whole reply when this event ends it,
+ * throws when this event fails it, and returns nothing otherwise.
+ */
+function read(
+  event: OpenCodeEvent,
+  sessionID: string,
+  attempts: Attempts,
+  show: (event: ReplyEvent) => void,
+  giveUpAfter: (attempt: number) => boolean,
+): string | undefined {
+  if (!("data" in event) || !("sessionID" in event.data)) {
+    return undefined;
+  }
+  if (event.data.sessionID !== sessionID) {
+    return undefined;
+  }
+
+  switch (event.type) {
+    case "session.text.delta":
+      attempts.add(event.data.assistantMessageID, event.data.delta);
+      show({ type: "piece", text: event.data.delta });
+      return undefined;
+    case "session.text.ended":
+      attempts.settle(
+        event.data.assistantMessageID,
+        event.data.text,
+        event.data.ordinal,
+      );
+      return undefined;
+    case "session.step.failed":
+      attempts.drop(event.data.assistantMessageID);
+      return undefined;
+    case "session.retry.scheduled":
+      attempts.drop(event.data.assistantMessageID);
+      if (giveUpAfter(event.data.attempt)) {
+        throw new ReplyFailed(event.data.error.message, attempts.all());
+      }
+      show({
+        type: "retry",
+        attempt: event.data.attempt,
+        message: event.data.error.message,
+      });
+      return undefined;
+    case "session.execution.succeeded":
+      return attempts.all();
+    case "session.execution.failed":
+      throw new ReplyFailed(event.data.error.message, attempts.all());
+    case "session.execution.interrupted":
+      throw new ReplyFailed(
+        `The reply was interrupted (${event.data.reason}).`,
+        attempts.all(),
+      );
+    default:
+      return undefined;
+  }
+}

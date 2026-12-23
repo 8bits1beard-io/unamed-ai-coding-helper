@@ -129,6 +129,19 @@ test("the stand-in streams its reply in several pieces and then reports token co
   });
 });
 
+test("the stand-in can stop half way through a reply, as a failing model would", async () => {
+  const started = await startStandIn({ cutAfter: 2 });
+  standIns.push(started);
+
+  const response = await ask(started.url, "alpha");
+  const text = await response.text().catch(() => "the connection broke");
+
+  // Two pieces at most, and neither the end of the reply nor its token counts.
+  expect(text).not.toContain("[DONE]");
+  expect(text).not.toContain("finish_reason");
+  expect(text).not.toContain(STAND_IN_MODELS.alpha.pieces[2]);
+});
+
 test("the stand-in keeps a record of what it was asked", async () => {
   const started = await standIn();
 

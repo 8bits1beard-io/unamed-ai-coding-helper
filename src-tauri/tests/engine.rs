@@ -21,6 +21,7 @@ use app_lib::engine::{
     free_port, request, start_supervisor, stop_supervisor, wait_until_it_answers, Engine,
     EngineSettings, Secret, ENGINE_VERSION,
 };
+use app_lib::relay::Relay;
 
 /// The app's own program, which also acts as the engine's supervisor.
 const APP: &str = env!("CARGO_BIN_EXE_app");
@@ -455,4 +456,137 @@ fn a_missing_engine_is_reported_at_once_and_plainly() {
     assert!(problem.contains("no-such-engine"), "{problem}");
     assert!(started.elapsed() < Duration::from_secs(10));
     fs::remove_dir_all(&folder).ok();
+}
+
+/// Reads a relayed reply to its end and returns its body as text.
+fn rest_of(relay: &Relay, id: u64) -> String {
+    let mut body = Vec::new();
+    loop {
+        let piece = relay.read(id).expect("the reply is read");
+        if piece.is_empty() {
+            return String::from_utf8(body).expect("the engine answers in text");
+        }
+        body.extend_from_slice(&piece);
+    }
+}
+
+#[test]
+fn a_request_from_the_interface_is_relayed_with_the_password_added() {
+    let folder = scratch_folder("relay");
+    let mut engine = Engine::start(&settings(&folder)).expect("the engine starts");
+    let (port, password) = engine.access();
+    let relay = Relay::default();
+
+    // A plain question.
+    let info = relay
+        .open(port, &password, "GET", "/api/info", None)
+        .expect("the request is sent");
+    assert_eq!(info.status, 200);
+    assert!(info
+        .content_type
+        .as_deref()
+        .is_some_and(|kind| kind.starts_with("application/json")));
+    let body = rest_of(&relay, info.id);
+    assert!(body.contains(ENGINE_VERSION), "{body}");
+
+    // A request with a body: a new session.
+    let session = relay
+        .open(port, &password, "POST", "/api/session", Some("{}"))
+        .expect("the request is sent");
+    assert_eq!(session.status, 200);
+    let body = rest_of(&relay, session.id);
+    let made: serde_json::Value = serde_json::from_str(&body).expect("the answer is JSON");
+    assert!(
+        made["data"]["id"].is_string() || made["id"].is_string(),
+        "{body}"
+    );
+
+    // Replies read to their end are closed by themselves.
+    assert_eq!(relay.open_count(), 0);
+    // Nothing the interface is given holds the password.
+    assert!(!password.is_in(format!("{info:?}{session:?}{body}").as_bytes()));
+
+    engine.stop();
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_reply_that_streams_is_handed_over_as_it_arrives_and_can_be_closed() {
+    let folder = scratch_folder("relay-stream");
+    let mut engine = Engine::start(&settings(&folder)).expect("the engine starts");
+    let (port, password) = engine.access();
+    let relay = std::sync::Arc::new(Relay::default());
+
+    // The engine's stream of events never ends by itself.
+    let events = relay
+        .open(port, &password, "GET", "/api/event", None)
+        .expect("the request is sent");
+    assert_eq!(events.status, 200);
+    assert!(events
+        .content_type
+        .as_deref()
+        .is_some_and(|kind| kind.starts_with("text/event-stream")));
+
+    // Its first piece arrives while the stream is still open.
+    let first = relay.read(events.id).expect("the first piece arrives");
+    assert!(
+        String::from_utf8_lossy(&first).contains("server.connected"),
+        "{}",
+        String::from_utf8_lossy(&first)
+    );
+    assert_eq!(relay.open_count(), 1);
+
+    // A read that is waiting ends when the reply is closed from elsewhere.
+    let waiting = {
+        let relay = std::sync::Arc::clone(&relay);
+        std::thread::spawn(move || {
+            // Keepalive pieces may come first. Read until it ends or fails.
+            loop {
+                match relay.read(events.id) {
+                    Ok(piece) if !piece.is_empty() => {}
+                    _ => return Instant::now(),
+                }
+            }
+        })
+    };
+    sleep(Duration::from_millis(300));
+    let closed = Instant::now();
+    relay.close(events.id);
+    let ended = waiting.join().expect("the reading thread ends");
+    assert!(ended.duration_since(closed) < Duration::from_secs(5));
+    assert_eq!(relay.open_count(), 0);
+
+    engine.stop();
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_relay_reaches_nothing_but_the_engines_own_interface() {
+    let folder = scratch_folder("relay-refused");
+    let mut engine = Engine::start(&settings(&folder)).expect("the engine starts");
+    let (port, password) = engine.access();
+    let relay = Relay::default();
+
+    for (method, path) in [
+        ("GET", "/"),
+        ("GET", "/index.html"),
+        ("TRACE", "/api/info"),
+        ("GET", "/api/info\r\nX-Other: 1"),
+        ("POST", "/api/pair"),
+    ] {
+        let refused = relay
+            .open(port, &password, method, path, None)
+            .expect_err("the request is refused");
+        assert!(!password.is_in(refused.as_bytes()));
+    }
+    assert_eq!(relay.open_count(), 0);
+
+    // An engine that has stopped is reported, without the password.
+    engine.stop();
+    let stopped = relay
+        .open(port, &password, "GET", "/api/info", None)
+        .expect_err("a stopped engine does not answer");
+    assert!(!password.is_in(stopped.as_bytes()));
+
+    let _ = fs::remove_dir_all(&folder);
 }
