@@ -3,6 +3,8 @@
     "disableBypassPermissionsMode": "disable",
     "allow": [
       "Bash(npm ci)",
+      "Bash(npm install --save-exact --save-optional --ignore-scripts @opencode/cli-darwin-arm64@2.6.6 @opencode/cli-windows-x64@2.6.6)",
+      "Bash(npm install --save-exact --ignore-scripts @opencode/client@2.6.6)",
       "Bash(npm run check)",
       "Bash(npm run format)",
       "Bash(npm run format:fix)",

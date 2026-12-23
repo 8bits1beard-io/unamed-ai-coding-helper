@@ -78,6 +78,14 @@ const KNOWN_PUSH_OPTIONS = new Set([
   "--delete",
 ]);
 
+/**
+ * The only names a push may carry after the remote: a task branch, a
+ * version tag such as v0.1.0, or HEAD. No colon, so nothing is pushed
+ * under another name.
+ */
+const PLAIN_PUSH_NAME =
+  /^(HEAD|v\d+\.\d+\.\d+(-[A-Za-z0-9.]+)?|task\/[A-Za-z0-9_-]+(\.?[A-Za-z0-9_-]+)*)$/;
+
 /** Splits a command line into its simple commands. Quotes are not special, on purpose. */
 function segments(command: string): string[] {
   return command
@@ -287,7 +295,9 @@ function pushRefusal(
     if (target === "") {
       return "a push of all matching branches would push main, which is on the stop list";
     }
-    if (PROTECTED_BRANCHES.has(target.replace(/^refs\/heads\//, ""))) {
+    // Git accepts short forms such as heads/main, so only the last part
+    // of the name is compared.
+    if (PROTECTED_BRANCHES.has(target.slice(target.lastIndexOf("/") + 1))) {
       return "a push to main is on the stop list. Open a pull request instead";
     }
     if (
@@ -296,6 +306,17 @@ function pushRefusal(
     ) {
       return "a push to main is on the stop list. Open a pull request instead";
     }
+  }
+
+  // Past the refusals above, a push may only take one of the plain forms
+  // the task cycle uses. Git has more ways to name what is pushed than the
+  // guard can follow, so anything else is refused rather than guessed at.
+  if (names.length > 0 && names[0] !== "origin") {
+    return `the guard only knows pushes to "origin", not to "${names[0]}"`;
+  }
+  const unusual = pushed.find((name) => !PLAIN_PUSH_NAME.test(name));
+  if (unusual !== undefined) {
+    return `the guard cannot tell what pushing "${unusual}" does. A push may name a task branch, a version tag or HEAD`;
   }
 
   if (pushed.length === 0) {
