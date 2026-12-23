@@ -11,6 +11,7 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.2-01: the OpenCode engine, version 2.6.6, is now inside the app. Every build puts it in place after checking its SHA-256 checksum, and the installer check fails if an installer is too small to hold it.
 - T0.2-02: the app starts the engine when it starts and stops it when it ends, however it ends. The engine listens on this machine's own address only and keeps its files in the app's own folder.
 - T0.2-03: the app refuses an engine that is not exactly version 2.6.6. It stops that engine, starts no session, and shows a message naming both versions.
+- T0.2-04: the engine's password is new at every start and is kept in memory only: in no file, log, setting, command line or environment.
 
 ## v0.1.0 (stage 0.1 Foundation, 2026-12-22)
 

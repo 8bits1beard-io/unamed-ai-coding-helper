@@ -9,6 +9,7 @@
 //! The engine is the program that the build put beside the app's own.
 
 use std::fs;
+use std::io::{Read, Write};
 use std::net::{TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -17,8 +18,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use app_lib::engine::{
-    free_port, request, start_supervisor, wait_until_it_answers, Engine, EngineSettings, Secret,
-    ENGINE_VERSION,
+    free_port, request, start_supervisor, stop_supervisor, wait_until_it_answers, Engine,
+    EngineSettings, Secret, ENGINE_VERSION,
 };
 
 /// The app's own program, which also acts as the engine's supervisor.
@@ -156,11 +157,10 @@ fn dropping_the_engine_stops_it_too() {
 fn after_the_backend_ends_abruptly_no_engine_process_is_left() {
     let folder = scratch_folder("abrupt");
     let settings = settings(&folder);
-    let password = Secret::new("a-password-used-by-one-test".to_owned());
     let port = free_port().expect("a free port");
 
-    let mut supervisor =
-        start_supervisor(&settings, port, &password).expect("the supervisor starts");
+    let (mut supervisor, password) =
+        start_supervisor(&settings, port).expect("the supervisor starts");
     let version =
         wait_until_it_answers(port, &password, &mut supervisor).expect("the engine answers");
     assert_eq!(version, ENGINE_VERSION);
@@ -271,6 +271,142 @@ fn the_pinned_engine_is_accepted() {
     assert_eq!(engine.port(), port);
 
     engine.stop();
+    fs::remove_dir_all(&folder).ok();
+}
+
+/// The first line of the engine's answer to a request sent with no password.
+fn status_line_without_a_password(port: u16, path: &str) -> String {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("the engine is there");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("a time limit");
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    )
+    .expect("the request is sent");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).ok();
+    answer.lines().next().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn a_request_without_the_password_or_with_a_wrong_one_is_refused() {
+    let folder = scratch_folder("refuses");
+    let mut engine = Engine::start(&settings(&folder)).expect("the engine starts");
+    let port = engine.port();
+
+    for path in ["/api/info", "/api/session", "/api/config"] {
+        let (with_it, _) = engine.get(path).expect("the engine answers");
+        assert_eq!(with_it, 200, "{path}");
+
+        let without = status_line_without_a_password(port, path);
+        assert!(without.contains(" 401 "), "{path}: {without}");
+
+        let wrong = Secret::new("not-the-password".to_owned());
+        let (status, body) = request(port, &wrong, path).expect("the engine answers");
+        assert_eq!(status, 401, "{path}");
+        assert!(!body.contains("not-the-password"));
+    }
+
+    engine.stop();
+    fs::remove_dir_all(&folder).ok();
+}
+
+/// Every file under a folder, however deep.
+fn files_under(folder: &Path, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files_under(&path, found);
+        } else {
+            found.push(path);
+        }
+    }
+}
+
+/// A full start, one request and a stop. Afterwards the password is in no
+/// file under the app's folders. While the engine ran, it was not in the
+/// environment or on the command line of the engine or the supervisor,
+/// where another program of the same user could read it.
+#[test]
+fn the_password_is_written_nowhere_and_shown_to_no_other_program() {
+    let folder = scratch_folder("private");
+    let settings = settings(&folder);
+    let port = free_port().expect("a free port");
+
+    let (mut supervisor, password) =
+        start_supervisor(&settings, port).expect("the supervisor starts");
+    wait_until_it_answers(port, &password, &mut supervisor).expect("the engine answers");
+    let (status, body) = request(port, &password, "/api/info").expect("the engine answers");
+    assert_eq!(status, 200);
+    assert!(
+        !password.is_in(body.as_bytes()),
+        "the engine's answer holds it"
+    );
+
+    // What the operating system shows other programs about the two
+    // processes: their command lines and their environments. Only on
+    // systems with `ps`, and only where it is allowed to look.
+    if cfg!(unix) {
+        let info: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+        let engine = info["pid"].as_u64().expect("a process number").to_string();
+        let both = format!("{engine},{}", supervisor.id());
+        let shown = Command::new("ps")
+            .args(["eww", "-o", "pid=,command=", "-p", &both])
+            .output()
+            .ok()
+            .filter(|shown| shown.status.success());
+        // A sandbox on a developer's machine may forbid `ps`. The GitHub
+        // runs do not, and there this part must not be skipped.
+        if std::env::var_os("CI").is_some() {
+            assert!(shown.is_some(), "ps could not look at the engine");
+        }
+        if let Some(shown) = shown {
+            let text = String::from_utf8_lossy(&shown.stdout);
+            assert!(text.contains(&engine), "ps did not show the engine");
+            assert!(
+                !password.is_in(&shown.stdout),
+                "another program can read it"
+            );
+            assert!(!text.contains("OPENCODE_SERVER_PASSWORD"));
+        }
+    }
+
+    stop_supervisor(&mut supervisor);
+
+    let mut files = Vec::new();
+    files_under(&folder, &mut files);
+    // The engine's data and its log are among them.
+    assert!(files.iter().any(|file| file.ends_with("opencode.db")));
+    assert!(files.iter().any(|file| file.ends_with("opencode.log")));
+    for file in &files {
+        let content = fs::read(file).expect("the file can be read");
+        assert!(!password.is_in(&content), "it is in {}", file.display());
+    }
+    fs::remove_dir_all(&folder).ok();
+}
+
+#[test]
+fn every_start_has_a_new_password_and_the_old_one_stops_working() {
+    let folder = scratch_folder("fresh");
+    let settings = settings(&folder);
+
+    let port = free_port().expect("a free port");
+    let (mut first, old) = start_supervisor(&settings, port).expect("the supervisor starts");
+    wait_until_it_answers(port, &old, &mut first).expect("the engine answers");
+    stop_supervisor(&mut first);
+
+    let port = free_port().expect("a free port");
+    let (mut second, new) = start_supervisor(&settings, port).expect("the supervisor starts");
+    wait_until_it_answers(port, &new, &mut second).expect("the engine answers");
+
+    let (status, _) = request(port, &old, "/api/info").expect("the engine answers");
+    assert_eq!(status, 401, "the old password still works");
+    let (status, _) = request(port, &new, "/api/info").expect("the engine answers");
+    assert_eq!(status, 200);
+
+    stop_supervisor(&mut second);
     fs::remove_dir_all(&folder).ok();
 }
 

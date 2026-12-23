@@ -72,7 +72,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - With the pinned engine, no message is shown.
   - The pinned version is defined in one place, and a test fails if a second copy differs.
 - Checks: the tests pass on both systems.
-- Status: done in its pull request (D41). The stand-in engine is the real engine held against a version it does not have.
+- Status: done, pull request 20 (D41). The stand-in engine is the real engine held against a version it does not have.
 
 ### T0.2-04 The engine's password stays private
 
@@ -85,7 +85,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Checks:
   - The tests pass on both systems.
   - What is and is not possible is written down plainly, including any way the secret could still be seen that the engine does not let the app close.
-- Status: open
+- Status: done in its pull request (D42). The pairing flow turned out to be for other clients and is not used.
 
 ### T0.2-05 A stand-in model for the tests
 
