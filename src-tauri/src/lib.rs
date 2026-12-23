@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
 
+use std::sync::{Arc, Mutex};
+
 use tauri::Manager;
+
+pub mod engine;
+
+use engine::{Engine, EngineSettings};
 
 // The test driver lets another program control the app, so it must never be
 // in a build that users install.
@@ -17,9 +23,93 @@ fn window_title(config: &tauri::Config) -> Option<&str> {
     config.product_name.as_deref()
 }
 
+/// What the app knows about its engine. The engine starts in the background,
+/// so the window does not wait for it.
+#[derive(Debug, Default)]
+enum EngineState {
+    #[default]
+    Starting,
+    Running(Engine),
+    Failed(String),
+    Stopped,
+}
+
+/// The engine's state, shared between the app's threads.
+type SharedEngine = Arc<Mutex<EngineState>>;
+
+/// What the interface is told about the engine. It holds no secret.
+#[derive(Debug, PartialEq, serde::Serialize)]
+struct EngineStatus {
+    /// "starting", "running", "failed" or "stopped".
+    state: &'static str,
+    /// The version the engine reported, once it is running.
+    version: Option<String>,
+    /// Why it failed, in plain words.
+    message: Option<String>,
+}
+
+fn status_of(state: &EngineState) -> EngineStatus {
+    let (state, version, message) = match state {
+        EngineState::Starting => ("starting", None, None),
+        EngineState::Running(engine) => ("running", Some(engine.version().to_owned()), None),
+        EngineState::Failed(problem) => ("failed", None, Some(problem.clone())),
+        EngineState::Stopped => ("stopped", None, None),
+    };
+    EngineStatus {
+        state,
+        version,
+        message,
+    }
+}
+
+/// Tells the interface whether the engine is running.
+#[tauri::command]
+fn engine_status(engine: tauri::State<'_, SharedEngine>) -> EngineStatus {
+    match engine.lock() {
+        Ok(state) => status_of(&state),
+        Err(_) => status_of(&EngineState::Failed(
+            "the app lost track of the engine".to_owned(),
+        )),
+    }
+}
+
+/// Starts the engine in the background and records how it went. If the app
+/// was already told to stop by then, the engine is stopped at once.
+fn start_engine(shared: SharedEngine, settings: Result<EngineSettings, String>) {
+    std::thread::spawn(move || {
+        let started = settings.and_then(|settings| Engine::start(&settings));
+        let Ok(mut state) = shared.lock() else {
+            // Dropping `started` stops the engine.
+            return;
+        };
+        if matches!(*state, EngineState::Starting) {
+            *state = match started {
+                Ok(engine) => EngineState::Running(engine),
+                Err(problem) => EngineState::Failed(problem),
+            };
+        }
+    });
+}
+
+/// Stops the engine and waits until it is gone.
+fn stop_engine(shared: &SharedEngine) {
+    if let Ok(mut state) = shared.lock() {
+        // Replacing the state drops a running engine, which stops it.
+        *state = EngineState::Stopped;
+    }
+}
+
 /// Starts the app and opens its window.
 pub fn run() {
+    // The app's program has a second job: supervising the engine. When it
+    // was started for that job, it does it here and never opens a window.
+    if engine::run_as_supervisor_if_asked() {
+        return;
+    }
+
     let builder = tauri::Builder::default();
+    let shared_engine = SharedEngine::default();
+    let engine_at_exit = Arc::clone(&shared_engine);
 
     // The UI tests control the app through this driver. It listens on a
     // local port, so it is built in only when asked for (see `ui-test` in
@@ -28,7 +118,17 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
 
     builder
-        .setup(|app| {
+        .manage(Arc::clone(&shared_engine))
+        .invoke_handler(tauri::generate_handler![engine_status])
+        .setup(move |app| {
+            // The engine keeps its files in the app's own data folder.
+            let settings = app
+                .path()
+                .app_data_dir()
+                .map_err(|error| format!("the app has no data folder: {error}"))
+                .and_then(|folder| EngineSettings::beside_the_app(folder.join("engine")));
+            start_engine(shared_engine, settings);
+
             // The product name is defined once, as `productName` in tauri.conf.json.
             // The window title is read from it here, so the name is never repeated.
             let title = window_title(app.config()).map(str::to_owned);
@@ -38,13 +138,56 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("the app could not start");
+        .build(tauri::generate_context!())
+        .expect("the app could not start")
+        .run(move |_app, event| {
+            // Sent once, however the app is closed: by its menu, by closing
+            // the window, or by the system. If the app fails instead, the
+            // supervisor stops the engine (see engine.rs).
+            if let tauri::RunEvent::Exit = event {
+                stop_engine(&engine_at_exit);
+            }
+        });
 }
 
 #[cfg(test)]
 mod tests {
+    use super::{status_of, stop_engine, EngineState, SharedEngine};
     use super::{window_title, MAIN_WINDOW_LABEL};
+
+    /// The interface is told the state and nothing secret.
+    #[test]
+    fn the_status_names_the_state_and_carries_the_reason_for_a_failure() {
+        let starting = status_of(&EngineState::Starting);
+        assert_eq!(starting.state, "starting");
+        assert_eq!((starting.version, starting.message), (None, None));
+
+        let failed = status_of(&EngineState::Failed("no engine".to_owned()));
+        assert_eq!(failed.state, "failed");
+        assert_eq!(failed.message.as_deref(), Some("no engine"));
+
+        assert_eq!(status_of(&EngineState::Stopped).state, "stopped");
+    }
+
+    /// The status sent to the interface has exactly these three fields.
+    #[test]
+    fn the_status_has_no_field_that_could_carry_the_password() {
+        let json = serde_json::to_value(status_of(&EngineState::Starting)).expect("JSON");
+        let mut fields: Vec<&String> = json.as_object().expect("an object").keys().collect();
+        fields.sort();
+        assert_eq!(fields, ["message", "state", "version"]);
+    }
+
+    /// Once the app is told to stop, a slow start cannot bring the engine back.
+    #[test]
+    fn stopping_is_final() {
+        let shared = SharedEngine::default();
+        stop_engine(&shared);
+        assert_eq!(
+            status_of(&shared.lock().expect("the state")).state,
+            "stopped"
+        );
+    }
 
     /// The app sets the title of the window with this label when it starts.
     /// If the config stops declaring that window, the title is never set.

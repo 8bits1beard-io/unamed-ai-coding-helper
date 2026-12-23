@@ -19,7 +19,7 @@
     "headers": "node scripts/check-headers.ts",
     "licenses": "node scripts/check-licenses.ts",
     "test": "vitest run && npm run build && cargo test --manifest-path src-tauri/Cargo.toml",
-    "test:ui": "npm run build:ui-test && wdio run wdio.conf.ts",
+    "test:ui": "npm run build:ui-test && wdio run wdio.conf.ts && node scripts/no-engine-left.ts",
     "check": "npm run format && npm run lint && npm run typecheck && npm run headers && npm run licenses && npm run test",
     "tauri": "tauri"
   },

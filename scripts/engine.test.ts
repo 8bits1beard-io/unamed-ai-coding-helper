@@ -29,6 +29,7 @@ import {
   engineFor,
   placeEngine,
 } from "./engine.ts";
+import { engineProcesses } from "./engine-processes.ts";
 import { findProblems, npmDependencies } from "./licenses.ts";
 
 const folders: string[] = [];
@@ -238,3 +239,39 @@ test(
     expect(answer.trim()).toBe(`opencode v${ENGINE_VERSION}`);
   },
 );
+
+test("finds engine processes in a macOS process list, and nothing else", () => {
+  const list = [
+    "  501 /sbin/launchd",
+    " 7001 /Users/someone/project/src-tauri/target/debug/app",
+    " 7002 /Users/someone/project/src-tauri/target/debug/opencode",
+    " 7003 opencode",
+    " 7004 /usr/local/bin/opencode-helper",
+    " 7005 /Applications/Not opencode/thing",
+  ].join("\n");
+
+  expect(engineProcesses(list, "darwin")).toEqual(["7002", "7003"]);
+});
+
+test("finds engine processes in a Windows process list, and nothing else", () => {
+  const list = [
+    '"System Idle Process","0","Services","0","8 K"',
+    '"app.exe","4120","Console","1","61,000 K"',
+    '"opencode.exe","4188","Console","1","212,000 K"',
+    '"OpenCode.exe","4190","Console","1","212,000 K"',
+    '"opencode-helper.exe","4200","Console","1","1,000 K"',
+  ].join("\r\n");
+
+  expect(engineProcesses(list, "win32")).toEqual(["4188", "4190"]);
+});
+
+test("an empty process list has no engine in it", () => {
+  expect(engineProcesses("", "darwin")).toEqual([]);
+  expect(engineProcesses("", "win32")).toEqual([]);
+});
+
+test("the UI tests end by checking that no engine was left running", () => {
+  expect(npmPackage.scripts["test:ui"]).toBe(
+    "npm run build:ui-test && wdio run wdio.conf.ts && node scripts/no-engine-left.ts",
+  );
+});

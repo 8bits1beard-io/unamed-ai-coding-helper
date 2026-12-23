@@ -46,7 +46,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - `npm run build:local` passes on this machine with the engine in place.
   - In the GitHub runs, both installers are built and each contains the engine. The installer check fails if the engine is missing.
   - The engine file placed by the script, asked for its version, answers 2.6.6 on both systems.
-- Status: done in its pull request (D39). The size of the installers is recorded once the GitHub run has built them.
+- Status: done, pull request 18 (D39). With the engine inside, the Windows installer is 104.7 MB and the macOS installer 116.7 MB.
 
 ### T0.2-02 Start and stop the engine with the app
 
@@ -61,7 +61,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Checks:
   - The tests pass on macOS and Windows in the GitHub runs.
   - If the engine needs a network address to start, the agent stops and tells Joshua which one. It does not look for another route.
-- Status: open
+- Status: done in its pull request (D40).
 
 ### T0.2-03 Refuse the wrong engine version
 
