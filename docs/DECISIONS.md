@@ -394,3 +394,16 @@ All decided by Joshua on 2026-12-23, after reading the task list for stage 0.2.
 - **Tests that start the engine run inside the sandbox**, on this machine, in about two seconds.
 - **Dependencies.** `getrandom` 0.3.4, `serde` 1.0.230 and `serde_json` 1.0.157 are now named in `src-tauri/Cargo.toml`. All three were already part of the app through Tauri, at these versions, with licenses already on the allowed list.
 - **What the interface is told:** a command `engine_status` returns the state, the version and, after a failure, the reason. A test holds it to those three fields.
+
+## D41. Refusing the wrong engine version, and how the interface asks the backend (2026-12-23, task T0.2-03)
+
+- **Where the check is.** `Engine::start` reads the version from the engine's first answer. If it is not exactly `2.6.6`, the engine is stopped and no engine is handed back, so nothing in the app can start a session on it. The comparison is exact: `2.6.60`, `v2.6.6` and `2.6.6-beta` are refused.
+- **The message** names both versions, and says that the engine was stopped, that no session was started, and that installing the app again puts the right engine back. The backend writes it; the interface shows it as an alert.
+- **One definition of the version.** `ENGINE_VERSION` in `scripts/engine.ts` and in `src-tauri/src/engine.rs`. A Rust test reads the script and fails if the two differ. The UI test imports the script's value.
+- **The stand-in engine of the task list is the real engine held against a version it does not have.** A test starts the real engine while requiring version `9.9.9`. To the app the case is the same as a wrong engine: the version reported is not the one required. A separate stand-in program would have meant a second program inside the app's package, built only for tests.
+- **How the interface calls the backend: a judgment call by the agent, for Joshua to confirm.** The interface now has to ask the backend one thing, the engine's status. There were three ways:
+  1. Tauri's JavaScript library, `@tauri-apps/api`. The usual way. It is a new dependency, and no command on the allow list adds it.
+  2. Switch on `withGlobalTauri` in the app's settings. A test from stage 0.1, "the app's own settings give the interface no access to the backend", forbids that, and the test was left as it is.
+  3. Call `window.__TAURI_INTERNALS__.invoke` directly. That is the function the library itself calls. Tauri gives it to every page of the app whatever the settings say.
+  - The agent chose the third, in one function, `readEngineStatus` in `src/engine.tsx`. No setting changed and no capability was added: the app's settings still grant the interface none of Tauri's own features, only the app's own command. The cost: the name is Tauri's internal one and could change in a later Tauri version. Tauri is pinned exactly, and the UI test of the real app fails if the call stops working.
+  - If Joshua prefers the library, it is one allow rule and a small change. It is listed under "Waiting on Joshua" as not urgent.

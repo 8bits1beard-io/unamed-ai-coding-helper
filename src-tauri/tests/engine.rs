@@ -238,6 +238,42 @@ fn the_users_own_folders_are_not_read_or_written() {
     fs::remove_dir_all(&folder).ok();
 }
 
+/// The stand-in for an engine of another version is the real engine, held
+/// against a pinned version it does not have. To the app the two cases are
+/// the same: the version reported is not the version required.
+#[test]
+fn an_engine_that_reports_another_version_is_refused_and_stopped() {
+    let folder = scratch_folder("version");
+    let port = free_port().expect("a free port");
+
+    let problem = Engine::start_expecting(&settings(&folder), port, "9.9.9")
+        .expect_err("the engine has another version");
+
+    // The message names both versions.
+    assert!(problem.contains("9.9.9"), "{problem}");
+    assert!(problem.contains(ENGINE_VERSION), "{problem}");
+    // No engine is handed back, so no session can start, and it is gone.
+    let limit = Instant::now() + Duration::from_secs(10);
+    while accepts_connections(port) && Instant::now() < limit {
+        sleep(Duration::from_millis(100));
+    }
+    assert!(!accepts_connections(port), "the engine is still there");
+    fs::remove_dir_all(&folder).ok();
+}
+
+#[test]
+fn the_pinned_engine_is_accepted() {
+    let folder = scratch_folder("pinned");
+    let port = free_port().expect("a free port");
+
+    let mut engine = Engine::start_expecting(&settings(&folder), port, ENGINE_VERSION)
+        .expect("the pinned engine is accepted");
+    assert_eq!(engine.port(), port);
+
+    engine.stop();
+    fs::remove_dir_all(&folder).ok();
+}
+
 /// Stops a process from outside, the way a crash or the user would.
 fn end_by_force(process: u32) {
     let ended = if cfg!(windows) {
