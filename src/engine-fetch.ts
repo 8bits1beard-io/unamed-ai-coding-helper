@@ -64,6 +64,13 @@ export function fetchThroughBackend(call: BackendCall): typeof fetch {
       }
     };
 
+    // Called off while the backend was opening the reply: nobody will
+    // read it, so it is closed here and the request fails.
+    if (signal.aborted) {
+      close();
+      throw signal.reason;
+    }
+
     if (WITHOUT_A_BODY.has(status)) {
       close();
       return new Response(null, { status });

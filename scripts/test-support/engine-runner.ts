@@ -25,9 +25,25 @@ const engine = spawn(
   { cwd: work, stdio: ["ignore", "pipe", "ignore"] },
 );
 
+/** How long the engine gets to end before it is ended by force. */
+const STOP_LIMIT_MS = 5000;
+
+// Stops the engine and ends only once it is gone, so that whoever waits
+// for this program can rely on the engine having ended too.
+let stopping = false;
 function stop(code: number): void {
+  if (stopping) {
+    return;
+  }
+  stopping = true;
+  if (engine.exitCode !== null || engine.signalCode !== null) {
+    process.exit(code);
+  }
+  engine.once("exit", () => process.exit(code));
   engine.kill();
-  process.exit(code);
+  setTimeout(() => engine.kill("SIGKILL"), STOP_LIMIT_MS);
+  // The engine could not be ended at all. Say so by the exit code.
+  setTimeout(() => process.exit(6), 2 * STOP_LIMIT_MS);
 }
 
 // The time limit, whatever else happens.
@@ -38,8 +54,12 @@ process.stdin.on("end", () => stop(0));
 process.stdin.on("error", () => stop(0));
 process.stdin.resume();
 
-// The engine ended by itself.
-engine.on("exit", () => process.exit(4));
+// The engine ended by itself, or could not be started.
+engine.on("exit", () => {
+  if (!stopping) {
+    process.exit(4);
+  }
+});
 engine.on("error", () => process.exit(3));
 
 let sent = false;

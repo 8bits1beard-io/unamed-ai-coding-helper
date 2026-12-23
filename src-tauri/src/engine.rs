@@ -23,7 +23,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -460,22 +461,72 @@ pub fn relay_problem(method: &str, path: &str) -> Option<String> {
     None
 }
 
+/// How often a read that is waiting for the engine looks up to see whether
+/// it has been called off.
+const LOOK_UP_EVERY: Duration = Duration::from_millis(200);
+
+/// What the reader of a connection and its closer share.
+#[derive(Debug, Default)]
+struct Signals {
+    closed: AtomicBool,
+    /// Set once the answer has started: from then on a read may wait for
+    /// as long as a model takes.
+    without_limit: AtomicBool,
+}
+
 /// Ends a connection to the engine from outside the thread that reads it.
 #[derive(Debug)]
-pub struct Closer(TcpStream);
+pub struct Closer {
+    stream: TcpStream,
+    signals: Arc<Signals>,
+}
 
 impl Closer {
     /// Closes the connection. A read that is waiting on it ends.
     pub fn close(&self) {
-        let _ = self.0.shutdown(Shutdown::Both);
+        self.signals.closed.store(true, Ordering::SeqCst);
+        let _ = self.stream.shutdown(Shutdown::Both);
     }
 
     /// Lets a read wait for the engine without limit. The body of a reply
     /// may stream for as long as a model takes.
-    pub fn wait_without_limit(&self) -> Result<(), String> {
-        self.0
-            .set_read_timeout(None)
-            .map_err(|error| format!("the engine did not answer: {error}"))
+    pub fn wait_without_limit(&self) {
+        self.signals.without_limit.store(true, Ordering::SeqCst);
+    }
+}
+
+/// The reading side of a connection to the engine. A read waits until the
+/// engine sends something, the connection is closed from outside, or, while
+/// the answer has not started, the time for that is up. Closing the socket
+/// from another thread does not end a waiting read on every system, so the
+/// read looks up at short intervals instead.
+#[derive(Debug)]
+pub struct Waiting {
+    stream: TcpStream,
+    signals: Arc<Signals>,
+    began: Instant,
+}
+
+impl Read for Waiting {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::ErrorKind;
+        loop {
+            if self.signals.closed.load(Ordering::SeqCst) {
+                return Err(ErrorKind::ConnectionAborted.into());
+            }
+            match self.stream.read(into) {
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+                {
+                    let limited = !self.signals.without_limit.load(Ordering::SeqCst);
+                    if limited && self.began.elapsed() > HEAD_LIMIT {
+                        return Err(error);
+                    }
+                }
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                other => return other,
+            }
+        }
     }
 }
 
@@ -488,7 +539,7 @@ pub fn send(
     method: &str,
     path: &str,
     body: Option<&str>,
-) -> Result<(TcpStream, Closer), String> {
+) -> Result<(Waiting, Closer), String> {
     if let Some(problem) = relay_problem(method, path) {
         return Err(problem);
     }
@@ -496,11 +547,17 @@ pub fn send(
     let failed = |error: std::io::Error| format!("the engine did not answer: {error}");
 
     let mut stream = TcpStream::connect_timeout(&address, REQUEST_LIMIT).map_err(failed)?;
-    stream.set_read_timeout(Some(HEAD_LIMIT)).map_err(failed)?;
+    stream
+        .set_read_timeout(Some(LOOK_UP_EVERY))
+        .map_err(failed)?;
     stream
         .set_write_timeout(Some(REQUEST_LIMIT))
         .map_err(failed)?;
-    let closer = Closer(stream.try_clone().map_err(failed)?);
+    let signals = Arc::new(Signals::default());
+    let closer = Closer {
+        stream: stream.try_clone().map_err(failed)?,
+        signals: Arc::clone(&signals),
+    };
 
     let login = base64(format!("{ENGINE_USER}:{}", password.reveal()).as_bytes());
     let mut message = format!(
@@ -518,7 +575,12 @@ pub fn send(
     if let Some(body) = body {
         stream.write_all(body.as_bytes()).map_err(failed)?;
     }
-    Ok((stream, closer))
+    let waiting = Waiting {
+        stream,
+        signals,
+        began: Instant::now(),
+    };
+    Ok((waiting, closer))
 }
 
 /// The version in the engine's answer to "/api/info".

@@ -190,6 +190,29 @@ test("a request that is called off is closed at the backend and its reply fails"
   expect(before.calls).toEqual([]);
 });
 
+test("a request called off while it is being opened is closed at the backend and fails", async () => {
+  const backend = pretendBackend({ pieces: ["one", "two"] });
+  const callOff = new AbortController();
+  // The backend is still opening the reply when the request is called off.
+  const slow: BackendCall = async (command, args) => {
+    if (command === "engine_open") {
+      callOff.abort();
+    }
+    return backend.call(command, args);
+  };
+
+  await expect(
+    fetchThroughBackend(slow)(`${ENGINE_THROUGH_BACKEND}/api/event`, {
+      signal: callOff.signal,
+    }),
+  ).rejects.toThrow();
+
+  expect(backend.calls.at(-1)).toEqual({
+    command: "engine_close",
+    args: { id: 7 },
+  });
+});
+
 test("a reply that breaks off is an error, not a short reply", async () => {
   const backend = pretendBackend({ pieces: ["one", "two"], failAt: 1 });
 

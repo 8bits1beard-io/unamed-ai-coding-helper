@@ -13,10 +13,9 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
-use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 
-use crate::engine::{self, Closer, Secret};
+use crate::engine::{self, Closer, Secret, Waiting};
 
 /// The most bytes handed over in one piece.
 const PIECE_LIMIT: usize = 64 * 1024;
@@ -202,7 +201,7 @@ pub struct Opened {
 }
 
 struct Open {
-    reply: Arc<Mutex<Reply<TcpStream>>>,
+    reply: Arc<Mutex<Reply<Waiting>>>,
     closer: Closer,
 }
 
@@ -240,7 +239,7 @@ impl Relay {
         }
         let (stream, closer) = engine::send(port, password, method, path, body)?;
         let reply = Reply::begin(stream)?;
-        closer.wait_without_limit()?;
+        closer.wait_without_limit();
         let status = reply.status();
         let content_type = reply.content_type().map(str::to_owned);
 
