@@ -118,14 +118,12 @@ test("exempts a file that cannot hold a comment only by its exact path", () => {
   expect(classify("src-tauri/icons/new.png").kind).toBe("undecided");
 });
 
-test("exempts a saved change that waits for the owner only by its exact path", () => {
-  expect(classify("docs/pending/guard-push-names.diff").kind).toBe("exempt");
-  expect(classify("docs/pending/guard-push-names-tests.diff").kind).toBe(
-    "exempt",
-  );
-
+test("a saved change that waits for the owner needs its own decision", () => {
+  // The two that were exempt by exact path have been applied and removed.
+  expect(classify("docs/pending/guard-push-names.diff").kind).toBe("undecided");
   expect(classify("docs/pending/another.diff").kind).toBe("undecided");
-  expect(classify("guard-push-names.diff").kind).toBe("undecided");
+  // A note in the same folder is a document.
+  expect(classify("docs/pending/build-plan.md").kind).toBe("exempt");
 });
 
 test("treats Markdown documents as documents, not source files", () => {

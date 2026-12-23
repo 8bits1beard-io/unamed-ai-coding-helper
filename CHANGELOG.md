@@ -7,6 +7,7 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 ## Unreleased (stage 0.2 Engine, will be v0.2.0)
 
 - T0.2-00: wrote the task list for stage 0.2. No code.
+- T0.2-00a: the guard now lets a push go only to `origin` and name only a task branch, a version tag or `HEAD`. Recorded Joshua's decisions for the stage (D38).
 
 ## v0.1.0 (stage 0.1 Foundation, 2026-12-22)
 
