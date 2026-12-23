@@ -1,0 +1,626 @@
+// Copyright (C) 2026 Joshua Walderbach
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
+
+//! Starts the engine that ships with the app, talks to it, and makes sure
+//! it never outlives the app (feature F-ENG-1, decisions D16 and D40).
+//!
+//! The engine is OpenCode in server mode. It listens on this machine's own
+//! address only, on a port that was free, and keeps every file in folders
+//! the app gives it, so an OpenCode the user installed is left alone.
+//!
+//! Between the app and the engine sits a supervisor: the app's own program,
+//! started a second time with one job. It holds a line from the app. When
+//! that line closes, because the app stopped it, quit, or failed, the
+//! supervisor stops the engine. The operating system closes the line when
+//! the app ends in any way, so no ending of the app leaves the engine
+//! running.
+
+use std::ffi::OsString;
+use std::fmt;
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// The pinned OpenCode version. The same value is in scripts/engine.ts, and
+/// a test fails if the two differ. Never changed by an agent (AGENTS.md).
+pub const ENGINE_VERSION: &str = "2.6.6";
+
+/// The first argument that makes the app's program act as the supervisor.
+pub const SUPERVISOR_ARGUMENT: &str = "--engine-supervisor";
+
+/// The engine accepts this user name with its password.
+const ENGINE_USER: &str = "opencode";
+
+/// How long the app waits for a freshly started engine to answer.
+const START_LIMIT: Duration = Duration::from_secs(60);
+
+/// How long one request to the engine may take.
+const REQUEST_LIMIT: Duration = Duration::from_secs(10);
+
+/// How long the supervisor gets to stop the engine before it is stopped itself.
+const STOP_LIMIT: Duration = Duration::from_secs(10);
+
+/// A value that must not be shown: printing it gives a placeholder.
+#[derive(Clone)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(value: String) -> Self {
+        Self(value)
+    }
+
+    /// The value itself. Use it only to send it to the engine.
+    fn reveal(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("<hidden>")
+    }
+}
+
+/// Where the engine is and where it keeps its files.
+#[derive(Debug, Clone)]
+pub struct EngineSettings {
+    /// The app's own program, started again as the supervisor.
+    pub supervisor: PathBuf,
+    /// The engine program that ships with the app.
+    pub program: PathBuf,
+    /// The app's own engine folder. Every engine file goes inside it.
+    pub home: PathBuf,
+    /// For tests only: a folder the engine is told is the user's home, to
+    /// show that it leaves the user's home alone. The app leaves this empty.
+    pub pretend_user_home: Option<PathBuf>,
+}
+
+impl EngineSettings {
+    /// The settings the app uses: the engine beside the app's own program,
+    /// and its files in `home`.
+    pub fn beside_the_app(home: PathBuf) -> Result<Self, String> {
+        let supervisor = std::env::current_exe()
+            .map_err(|error| format!("the app could not find its own program: {error}"))?;
+        let name = if cfg!(windows) {
+            "opencode.exe"
+        } else {
+            "opencode"
+        };
+        let program = supervisor
+            .parent()
+            .map(|folder| folder.join(name))
+            .ok_or("the app's program is not in a folder")?;
+        Ok(Self {
+            supervisor,
+            program,
+            home,
+            pretend_user_home: None,
+        })
+    }
+}
+
+/// The engine's own folders, all inside the app's engine folder. The engine
+/// reads these four names and puts an "opencode" folder inside each.
+fn engine_folders(home: &Path) -> [(&'static str, PathBuf); 4] {
+    [
+        ("XDG_DATA_HOME", home.join("data")),
+        ("XDG_CONFIG_HOME", home.join("config")),
+        ("XDG_STATE_HOME", home.join("state")),
+        ("XDG_CACHE_HOME", home.join("cache")),
+    ]
+}
+
+/// Everything the engine is told through its environment.
+fn engine_environment(home: &Path, password: &str) -> Vec<(&'static str, OsString)> {
+    let mut settings: Vec<(&'static str, OsString)> = vec![
+        ("OPENCODE_SERVER_PASSWORD", password.into()),
+        // The engine version is pinned. It must not replace itself.
+        ("OPENCODE_DISABLE_AUTOUPDATE", "1".into()),
+        // Left alone, the engine fetches a model list from models.opencode.ai
+        // every time it starts. The app reaches the network only where the
+        // user chose it, so that is off (decision D40).
+        ("OPENCODE_DISABLE_MODELS_FETCH", "1".into()),
+    ];
+    for (name, folder) in engine_folders(home) {
+        settings.push((name, folder.into()));
+    }
+    settings
+}
+
+/// The folder the engine works in until a session names a project.
+fn working_folder(home: &Path) -> PathBuf {
+    home.join("work")
+}
+
+/// A port on this machine's own address that nothing is using right now.
+pub fn free_port() -> Result<u16, String> {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .and_then(|listener| listener.local_addr())
+        .map(|address| address.port())
+        .map_err(|error| format!("no free port could be found: {error}"))
+}
+
+/// A new password for the engine: 32 bytes from the operating system's
+/// random source, written as 64 hexadecimal digits.
+fn new_password() -> Result<Secret, String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes)
+        .map_err(|error| format!("the system gave no random numbers: {error}"))?;
+    Ok(Secret::new(
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
+    ))
+}
+
+/// Stops a console window from opening beside the app on Windows.
+fn without_a_window(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
+/// Starts the supervisor, which starts the engine. The password goes down
+/// the line the supervisor reads, not on its command line, where other
+/// programs could see it.
+pub fn start_supervisor(
+    settings: &EngineSettings,
+    port: u16,
+    password: &Secret,
+) -> Result<Child, String> {
+    if !settings.program.is_file() {
+        return Err(format!(
+            "the engine program is missing: {}",
+            settings.program.display()
+        ));
+    }
+    for (_, folder) in engine_folders(&settings.home) {
+        fs::create_dir_all(&folder)
+            .map_err(|error| format!("could not make {}: {error}", folder.display()))?;
+    }
+    let work = working_folder(&settings.home);
+    fs::create_dir_all(&work)
+        .map_err(|error| format!("could not make {}: {error}", work.display()))?;
+
+    let mut command = Command::new(&settings.supervisor);
+    command
+        .arg(SUPERVISOR_ARGUMENT)
+        .arg(&settings.program)
+        .arg(&settings.home)
+        .arg(port.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(user) = &settings.pretend_user_home {
+        fs::create_dir_all(user)
+            .map_err(|error| format!("could not make {}: {error}", user.display()))?;
+        for name in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"] {
+            command.env(name, user);
+        }
+    }
+    without_a_window(&mut command);
+
+    let mut supervisor = command
+        .spawn()
+        .map_err(|error| format!("the engine's supervisor could not start: {error}"))?;
+    let sent = supervisor
+        .stdin
+        .as_mut()
+        .ok_or_else(|| "the supervisor has no line to read".to_owned())
+        .and_then(|line| {
+            writeln!(line, "{}", password.reveal())
+                .and_then(|()| line.flush())
+                .map_err(|error| format!("the supervisor did not take its start message: {error}"))
+        });
+    if let Err(problem) = sent {
+        stop_supervisor(&mut supervisor);
+        return Err(problem);
+    }
+    Ok(supervisor)
+}
+
+/// Closes the line to the supervisor and waits for it to stop the engine.
+fn stop_supervisor(supervisor: &mut Child) {
+    drop(supervisor.stdin.take());
+    let limit = Instant::now() + STOP_LIMIT;
+    loop {
+        match supervisor.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) if Instant::now() < limit => thread::sleep(Duration::from_millis(20)),
+            _ => break,
+        }
+    }
+    // The supervisor did not finish in time. Stop it directly.
+    let _ = supervisor.kill();
+    let _ = supervisor.wait();
+}
+
+/// Runs the supervisor if this program was started as one, and says whether
+/// it was. Called first thing when the app's program starts.
+pub fn run_as_supervisor_if_asked() -> bool {
+    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if arguments.first().map(OsString::as_os_str) != Some(SUPERVISOR_ARGUMENT.as_ref()) {
+        return false;
+    }
+    let code = match arguments.as_slice() {
+        [_, program, home, port] => supervise(Path::new(program), Path::new(home), port),
+        _ => 2,
+    };
+    std::process::exit(code);
+}
+
+/// The supervisor's whole job: start the engine, wait for the line from the
+/// app to close, stop the engine. Prints nothing, so nothing can leak.
+fn supervise(program: &Path, home: &Path, port: &OsString) -> i32 {
+    let mut line = BufReader::new(std::io::stdin());
+    let mut password = String::new();
+    if line.read_line(&mut password).is_err() || password.trim().is_empty() {
+        return 2;
+    }
+
+    let mut command = Command::new(program);
+    command
+        .args(["serve", "--hostname", "127.0.0.1", "--port"])
+        .arg(port)
+        .current_dir(working_folder(home))
+        .envs(engine_environment(home, password.trim()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    without_a_window(&mut command);
+    let Ok(mut engine) = command.spawn() else {
+        return 3;
+    };
+
+    // Reading returns only when the app sends more, which it never does, or
+    // when the line closes.
+    let (closed, line_closed) = mpsc::channel();
+    thread::spawn(move || {
+        let mut rest = Vec::new();
+        let _ = line.read_to_end(&mut rest);
+        let _ = closed.send(());
+    });
+
+    loop {
+        if line_closed.recv_timeout(Duration::from_millis(100)).is_ok() {
+            let _ = engine.kill();
+            let _ = engine.wait();
+            return 0;
+        }
+        // The engine ended by itself. There is nothing left to supervise.
+        if let Ok(Some(_)) = engine.try_wait() {
+            return 4;
+        }
+    }
+}
+
+/// Standard base64, for the header that carries the password.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::new();
+    for chunk in bytes.chunks(3) {
+        let group = [
+            chunk[0],
+            chunk.get(1).copied().unwrap_or(0),
+            chunk.get(2).copied().unwrap_or(0),
+        ];
+        let digits = [
+            group[0] >> 2,
+            (group[0] & 0x03) << 4 | group[1] >> 4,
+            (group[1] & 0x0f) << 2 | group[2] >> 6,
+            group[2] & 0x3f,
+        ];
+        for (index, digit) in digits.iter().enumerate() {
+            if index <= chunk.len() {
+                text.push(char::from(ALPHABET[usize::from(*digit)]));
+            } else {
+                text.push('=');
+            }
+        }
+    }
+    text
+}
+
+/// Joins the pieces of a reply that was sent in pieces.
+fn join_pieces(mut body: &[u8]) -> Option<Vec<u8>> {
+    let mut whole = Vec::new();
+    loop {
+        let end = body.windows(2).position(|pair| pair == b"\r\n")?;
+        let size_text = std::str::from_utf8(&body[..end]).ok()?;
+        let size = usize::from_str_radix(size_text.split(';').next()?.trim(), 16).ok()?;
+        body = &body[end + 2..];
+        if size == 0 {
+            return Some(whole);
+        }
+        whole.extend_from_slice(body.get(..size)?);
+        body = body.get(size + 2..)?;
+    }
+}
+
+/// Splits a raw reply into its status and its body.
+fn read_reply(raw: &[u8]) -> Option<(u16, String)> {
+    let end = raw.windows(4).position(|four| four == b"\r\n\r\n")?;
+    let head = std::str::from_utf8(&raw[..end]).ok()?;
+    let body = &raw[end + 4..];
+    let mut lines = head.split("\r\n");
+    let status = lines.next()?.split(' ').nth(1)?.parse().ok()?;
+    let in_pieces = lines.any(|line| {
+        let line = line.to_ascii_lowercase();
+        line.starts_with("transfer-encoding:") && line.contains("chunked")
+    });
+    let body = if in_pieces {
+        join_pieces(body)?
+    } else {
+        body.to_vec()
+    };
+    Some((status, String::from_utf8_lossy(&body).into_owned()))
+}
+
+/// Asks the engine on this machine for `path`, with the password. Returns
+/// the status and the body. An error never contains the password.
+pub fn request(port: u16, password: &Secret, path: &str) -> Result<(u16, String), String> {
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let failed = |error: std::io::Error| format!("the engine did not answer: {error}");
+
+    let mut stream = TcpStream::connect_timeout(&address, REQUEST_LIMIT).map_err(failed)?;
+    stream
+        .set_read_timeout(Some(REQUEST_LIMIT))
+        .map_err(failed)?;
+    stream
+        .set_write_timeout(Some(REQUEST_LIMIT))
+        .map_err(failed)?;
+
+    let login = base64(format!("{ENGINE_USER}:{}", password.reveal()).as_bytes());
+    let message = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Basic {login}\r\n\
+         Accept: application/json\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(message.as_bytes()).map_err(failed)?;
+
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).map_err(failed)?;
+    read_reply(&raw).ok_or_else(|| "the engine's answer could not be read".to_owned())
+}
+
+/// The version in the engine's answer to "/api/info".
+fn version_in(body: &str) -> Option<String> {
+    let info: serde_json::Value = serde_json::from_str(body).ok()?;
+    info["version"].as_str().map(str::to_owned)
+}
+
+/// Waits until the engine answers, and returns the version it reports.
+/// Gives up when the supervisor ends or the time is up.
+pub fn wait_until_it_answers(
+    port: u16,
+    password: &Secret,
+    supervisor: &mut Child,
+) -> Result<String, String> {
+    let limit = Instant::now() + START_LIMIT;
+    loop {
+        if let Ok((200, body)) = request(port, password, "/api/info") {
+            return version_in(&body)
+                .ok_or_else(|| "the engine answered without saying its version".to_owned());
+        }
+        if let Ok(Some(status)) = supervisor.try_wait() {
+            return Err(format!("the engine stopped as it started ({status})"));
+        }
+        if Instant::now() > limit {
+            return Err(format!(
+                "the engine did not answer within {} seconds",
+                START_LIMIT.as_secs()
+            ));
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A running engine. Stopping or dropping it stops the engine.
+#[derive(Debug)]
+pub struct Engine {
+    port: u16,
+    password: Secret,
+    version: String,
+    supervisor: Child,
+}
+
+impl Engine {
+    /// Starts the engine and waits until it answers.
+    pub fn start(settings: &EngineSettings) -> Result<Self, String> {
+        let port = free_port()?;
+        let password = new_password()?;
+        let mut supervisor = start_supervisor(settings, port, &password)?;
+        match wait_until_it_answers(port, &password, &mut supervisor) {
+            Ok(version) => Ok(Self {
+                port,
+                password,
+                version,
+                supervisor,
+            }),
+            Err(problem) => {
+                stop_supervisor(&mut supervisor);
+                Err(problem)
+            }
+        }
+    }
+
+    /// The port the engine listens on, on this machine's own address.
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// The version the engine reported when it started.
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
+    /// Asks the engine for `path`. Returns the status and the body.
+    pub fn get(&self, path: &str) -> Result<(u16, String), String> {
+        request(self.port, &self.password, path)
+    }
+
+    /// Whether the engine has ended, by itself or because it was stopped.
+    /// The supervisor ends when the engine does, so this asks about it.
+    pub fn has_stopped(&mut self) -> bool {
+        !matches!(self.supervisor.try_wait(), Ok(None))
+    }
+
+    /// Stops the engine and waits until it is gone. Safe to call twice.
+    pub fn stop(&mut self) {
+        stop_supervisor(&mut self.supervisor);
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_matches_the_standard_examples() {
+        // The examples from RFC 4648, section 10.
+        let examples = [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ];
+        for (plain, encoded) in examples {
+            assert_eq!(base64(plain.as_bytes()), encoded);
+        }
+        assert_eq!(base64(&[0xfb, 0xff, 0xfe]), "+//+");
+    }
+
+    #[test]
+    fn a_reply_is_split_into_status_and_body() {
+        let raw = b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"a\":1}";
+        assert_eq!(read_reply(raw), Some((200, "{\"a\":1}".to_owned())));
+
+        let refused = b"HTTP/1.1 401 Unauthorized\r\n\r\n";
+        assert_eq!(read_reply(refused), Some((401, String::new())));
+    }
+
+    #[test]
+    fn a_reply_sent_in_pieces_is_joined() {
+        let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\
+                    4\r\n{\"ve\r\nb;note=1\r\nrsion\":\"1\"}\r\n0\r\n\r\n";
+        assert_eq!(
+            read_reply(raw),
+            Some((200, "{\"version\":\"1\"}".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_broken_reply_is_refused_not_guessed() {
+        assert_eq!(read_reply(b""), None);
+        assert_eq!(read_reply(b"HTTP/1.1 200 OK\r\n"), None);
+        assert_eq!(read_reply(b"nonsense\r\n\r\nbody"), None);
+        let cut_short = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\nabc";
+        assert_eq!(read_reply(cut_short), None);
+    }
+
+    #[test]
+    fn the_version_is_read_from_the_engines_answer() {
+        assert_eq!(
+            version_in(r#"{"version":"2.6.6","pid":1}"#).as_deref(),
+            Some("2.6.6")
+        );
+        assert_eq!(version_in(r#"{"pid":1}"#), None);
+        assert_eq!(version_in("<!doctype html>"), None);
+    }
+
+    #[test]
+    fn a_secret_is_never_shown_when_printed() {
+        let secret = Secret::new("do-not-show-this".to_owned());
+        assert_eq!(format!("{secret:?}"), "<hidden>");
+
+        let engine_like = format!("{:?}", (1, &secret));
+        assert!(!engine_like.contains("do-not-show-this"));
+    }
+
+    #[test]
+    fn each_new_password_is_long_and_different() {
+        let first = new_password().expect("a password");
+        let second = new_password().expect("a password");
+
+        assert_eq!(first.reveal().len(), 64);
+        assert!(first
+            .reveal()
+            .chars()
+            .all(|digit| digit.is_ascii_hexdigit()));
+        assert_ne!(first.reveal(), second.reveal());
+    }
+
+    #[test]
+    fn the_engines_folders_are_all_inside_the_apps_engine_folder() {
+        let home = Path::new("some").join("engine");
+        for (name, folder) in engine_folders(&home) {
+            assert!(name.starts_with("XDG_") && name.ends_with("_HOME"));
+            assert!(folder.starts_with(&home), "{name}");
+        }
+        assert!(working_folder(&home).starts_with(&home));
+    }
+
+    #[test]
+    fn the_engine_is_told_not_to_reach_the_network_by_itself() {
+        let secret = Secret::new("do-not-show-this".to_owned());
+        let settings = engine_environment(Path::new("home"), secret.reveal());
+        let value_of = |name: &str| {
+            settings
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.to_string_lossy().into_owned())
+        };
+
+        // No model list fetched and no new version fetched, unless the user
+        // chooses otherwise in a later stage.
+        assert_eq!(
+            value_of("OPENCODE_DISABLE_MODELS_FETCH").as_deref(),
+            Some("1")
+        );
+        assert_eq!(
+            value_of("OPENCODE_DISABLE_AUTOUPDATE").as_deref(),
+            Some("1")
+        );
+        assert_eq!(
+            value_of("OPENCODE_SERVER_PASSWORD").as_deref(),
+            Some("do-not-show-this")
+        );
+        for (name, _) in engine_folders(Path::new("home")) {
+            assert!(value_of(name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_pinned_version_is_the_same_as_in_the_build_scripts() {
+        let script = include_str!("../../scripts/engine.ts");
+        assert!(script.contains(&format!(
+            "export const ENGINE_VERSION = \"{ENGINE_VERSION}\";"
+        )));
+    }
+
+    #[test]
+    fn a_request_to_a_closed_port_fails_without_the_password() {
+        let port = free_port().expect("a free port");
+        let secret = Secret::new("do-not-show-this".to_owned());
+
+        let problem = request(port, &secret, "/api/info").expect_err("nothing listens");
+        assert!(!problem.contains("do-not-show-this"));
+    }
+}

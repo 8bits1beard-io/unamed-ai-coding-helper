@@ -9,6 +9,7 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.2-00: wrote the task list for stage 0.2. No code.
 - T0.2-00a: the guard now lets a push go only to `origin` and name only a task branch, a version tag or `HEAD`. Recorded Joshua's decisions for the stage (D38).
 - T0.2-01: the OpenCode engine, version 2.6.6, is now inside the app. Every build puts it in place after checking its SHA-256 checksum, and the installer check fails if an installer is too small to hold it.
+- T0.2-02: the app starts the engine when it starts and stops it when it ends, however it ends. The engine listens on this machine's own address only and keeps its files in the app's own folder.
 
 ## v0.1.0 (stage 0.1 Foundation, 2026-12-22)
 
