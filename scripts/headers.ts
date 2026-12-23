@@ -62,6 +62,8 @@ const EXEMPT_PATHS: Record<string, string> = {
   "tsconfig.ui-tests.json": "JSON cannot hold a comment",
   "src-tauri/tauri.conf.json": "JSON cannot hold a comment",
   "src-tauri/tauri.ui-test.conf.json": "JSON cannot hold a comment",
+  "src-tauri/tests/fixtures/settings-two-agents.json":
+    "JSON cannot hold a comment",
   "src-tauri/Cargo.lock": "written by Cargo",
   "src-tauri/icons/128x128.png": "image",
   "src-tauri/icons/128x128@2x.png": "image",

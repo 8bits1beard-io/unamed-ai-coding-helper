@@ -1,0 +1,34 @@
+{
+  "permissions": [
+    {
+      "action": "*",
+      "resource": "*",
+      "effect": "ask"
+    }
+  ],
+  "default_agent": "first",
+  "agents": {
+    "first": {
+      "model": "standin/alpha",
+      "mode": "primary",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "ask"
+        }
+      ]
+    },
+    "second": {
+      "model": "standin/beta",
+      "mode": "primary",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "ask"
+        }
+      ]
+    }
+  }
+}

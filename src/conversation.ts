@@ -57,6 +57,13 @@ export type Conversations = {
   /** Opens a session that uses `model`. Returns the session's name. */
   startSession(model: ModelChoice): Promise<string>;
   /**
+   * Opens a session that `agent` answers, with the model the agent was
+   * given in the engine's settings. Returns the session's name.
+   */
+  startAgentSession(agent: string): Promise<string>;
+  /** Hands the session to another agent, from the next prompt on. */
+  switchAgent(sessionID: string, agent: string): Promise<void>;
+  /**
    * Sends `text` to the session and waits for the reply. `show` is called
    * with each piece as it arrives. Resolves with the whole reply. Rejects
    * with `ReplyFailed` when the reply did not arrive whole.
@@ -114,6 +121,15 @@ export function connectToEngine(connection: EngineConnection): Conversations {
   async function startSession(model: ModelChoice): Promise<string> {
     const session = await client.session.create({ model });
     return session.id;
+  }
+
+  async function startAgentSession(agent: string): Promise<string> {
+    const session = await client.session.create({ agent });
+    return session.id;
+  }
+
+  async function switchAgent(sessionID: string, agent: string): Promise<void> {
+    await client.session.switchAgent({ sessionID, agent });
   }
 
   async function ask(
@@ -178,7 +194,7 @@ export function connectToEngine(connection: EngineConnection): Conversations {
     }
   }
 
-  return { startSession, ask };
+  return { startSession, startAgentSession, switchAgent, ask };
 }
 
 /**

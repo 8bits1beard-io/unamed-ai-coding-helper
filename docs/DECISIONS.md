@@ -473,3 +473,16 @@ Codex's finding on pull request 23: with the prompt path in place, a prompt sent
 - **The app writes no rule that lets anything through.** One list in the Rust code, one in the test support, and a test that fails if they differ.
 - **Nothing gives a permission yet.** When the engine asks, the code that sends a prompt stops the session and fails the reply, saying what was asked for. A screen where the user answers such a question belongs to a later stage.
 - Both tests are kept: the command is not run with the app's rules, and it is run with the engine's own. The second shows that the first fails for the right reason.
+
+## D46. Two agents on two models (2026-12-23, task T0.2-07)
+
+- **Where an agent lives.** In the engine's settings file, under `agents`, by name, with a `model` written as "provider/model", `mode` set to `primary` and its own `permissions`. `default_agent` names the one a new session gets. Found in the engine's own schema package and shown by trial.
+- **What the app writes.** For every agent: its model, and one rule, ask about everything. That is on top of the same rule for the whole engine (D45). No rule that lets anything through is written. A name or a model that is not made of letters, digits and `-`, `_`, `.`, `/` is refused, and so are two agents with one name, so nothing in a name can add settings of its own.
+- **The two agents of stage 0.2** are `first` on `openai/gpt-6.3-astra` and `second` on `openai/gpt-6.1-terra`, the models Joshua chose for the plain chat screen (D38). They are fixed in the code. Agents the user makes come in a later stage.
+- **One session, two agents.** A session is opened as an agent, and `switchAgent` hands it to another from the next prompt on. The model follows the agent. In the engine's record every answer names its own agent and its own model.
+- **Shown:** with the stand-in, one session answered first by `first` on one model and then by `second` on the other, and the record says so. Neither agent ran a shell command the model asked for: the engine asked, and the reply failed saying so. The engine starts with the two OpenAI agents before anyone has signed in; it then lists no provider and no model.
+- **One list in Rust, one in the test support,** both held to the file `src-tauri/tests/fixtures/settings-two-agents.json` by a test each.
+- **Not done here, and noted:** the engine still has its own built-in agents (`build` and others), and a session can be opened as one of them. The rule for the whole engine covers them (D45 shows `build` asking), but the app does not yet hide them. The engine's settings allow an agent to be marked `disabled`; whether to do that is for the stage that builds the agent screens.
+- **Also noted for review:** the engine's interface has a call that runs a shell command in a session directly, with no model involved. Only the app's own interface can reach the engine (D44), and nothing in it uses that call. If it should be refused at the relay, that is a small change; it is listed under "Needs Joshua's review".
+- **Not known until Joshua signs in:** whether the engine offers the two OpenAI models with its model list fetch off. Their names are inside the engine program, which suggests it carries a list of its own.
+

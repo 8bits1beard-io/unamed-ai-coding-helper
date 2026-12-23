@@ -87,6 +87,32 @@ pub struct EngineSettings {
     /// For tests only: a folder the engine is told is the user's home, to
     /// show that it leaves the user's home alone. The app leaves this empty.
     pub pretend_user_home: Option<PathBuf>,
+    /// The agents written into the engine's settings, each told to ask.
+    pub agents: Vec<AgentSetting>,
+}
+
+/// An agent the app writes into the engine's settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentSetting {
+    /// The name the engine knows the agent by.
+    pub name: String,
+    /// The provider and the model, as "provider/model".
+    pub model: String,
+}
+
+/// The two agents of stage 0.2, on the two models Joshua chose for the
+/// plain chat screen (decision D38). Later stages let the user make agents.
+pub fn app_agents() -> Vec<AgentSetting> {
+    [
+        ("first", "openai/gpt-6.3-astra"),
+        ("second", "openai/gpt-6.1-terra"),
+    ]
+    .into_iter()
+    .map(|(name, model)| AgentSetting {
+        name: name.to_owned(),
+        model: model.to_owned(),
+    })
+    .collect()
 }
 
 impl EngineSettings {
@@ -109,6 +135,7 @@ impl EngineSettings {
             program,
             home,
             pretend_user_home: None,
+            agents: app_agents(),
         })
     }
 }
@@ -170,15 +197,60 @@ fn settings_file(home: &Path) -> PathBuf {
     home.join("config").join("opencode").join("opencode.json")
 }
 
+/// Whether a name or a model can go into the settings file as it is:
+/// letters, digits and a few plain marks, and not empty.
+fn is_plain(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'))
+}
+
+/// The engine's settings for these agents. Every agent gets its own model
+/// and its own rule to ask about everything, never the engine's own
+/// default (decision D9). The first agent is the one a new session gets.
+/// With no agents this is `ENGINE_SETTINGS` as it stands.
+pub fn engine_settings(agents: &[AgentSetting]) -> Result<String, String> {
+    if agents.is_empty() {
+        return Ok(ENGINE_SETTINGS.to_owned());
+    }
+    let mut settings: serde_json::Value = serde_json::from_str(ENGINE_SETTINGS)
+        .map_err(|error| format!("the app's own engine settings are broken: {error}"))?;
+    let ask = settings["permissions"].clone();
+    let mut written = serde_json::Map::new();
+    for agent in agents {
+        if !is_plain(&agent.name) || !is_plain(&agent.model) || !agent.model.contains('/') {
+            return Err(format!(
+                "the agent \"{}\" has a name or a model the app will not write",
+                agent.name
+            ));
+        }
+        if written.contains_key(&agent.name) {
+            return Err(format!("two agents are both named \"{}\"", agent.name));
+        }
+        written.insert(
+            agent.name.clone(),
+            serde_json::json!({
+                "model": agent.model,
+                "mode": "primary",
+                "permissions": ask,
+            }),
+        );
+    }
+    settings["default_agent"] = serde_json::Value::String(agents[0].name.clone());
+    settings["agents"] = serde_json::Value::Object(written);
+    Ok(settings.to_string())
+}
+
 /// Writes the engine's settings file, replacing whatever was there.
-fn write_engine_settings(home: &Path) -> Result<(), String> {
+fn write_engine_settings(home: &Path, agents: &[AgentSetting]) -> Result<(), String> {
+    let text = engine_settings(agents)?;
     let file = settings_file(home);
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)
             .map_err(|error| format!("could not make {}: {error}", folder.display()))?;
     }
-    fs::write(&file, ENGINE_SETTINGS)
-        .map_err(|error| format!("could not write {}: {error}", file.display()))
+    fs::write(&file, text).map_err(|error| format!("could not write {}: {error}", file.display()))
 }
 
 /// The password in a line the engine printed, if it is the line that
@@ -236,7 +308,7 @@ pub fn start_supervisor(settings: &EngineSettings, port: u16) -> Result<(Child, 
     fs::create_dir_all(&work)
         .map_err(|error| format!("could not make {}: {error}", work.display()))?;
     // The engine must never start without the app's own rules.
-    write_engine_settings(&settings.home)?;
+    write_engine_settings(&settings.home, &settings.agents)?;
 
     let mut command = Command::new(&settings.supervisor);
     command
@@ -916,6 +988,68 @@ mod tests {
                 .map(|(_, folder)| folder.clone())
                 .expect("the settings folder is one of the engine's folders")
         ));
+    }
+
+    fn agent(name: &str, model: &str) -> AgentSetting {
+        AgentSetting {
+            name: name.to_owned(),
+            model: model.to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_settings_for_two_agents_are_the_ones_the_tests_use() {
+        // The tests that run the engine themselves are held to the same file.
+        let expected: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/settings-two-agents.json"))
+                .expect("the file is JSON");
+        let written = engine_settings(&[
+            agent("first", "standin/alpha"),
+            agent("second", "standin/beta"),
+        ])
+        .expect("the settings are written");
+
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&written).expect("JSON"),
+            expected
+        );
+        assert!(!written.contains("allow"));
+    }
+
+    #[test]
+    fn with_no_agents_the_settings_are_the_one_rule_to_ask() {
+        assert_eq!(engine_settings(&[]).as_deref(), Ok(ENGINE_SETTINGS));
+    }
+
+    #[test]
+    fn an_agent_that_could_add_settings_of_its_own_is_refused() {
+        for (name, model) in [
+            ("", "standin/alpha"),
+            ("first", ""),
+            ("first", "alpha"),
+            ("fi\"rst", "standin/alpha"),
+            ("first", "standin/al pha"),
+            ("first", "standin/alpha\",\"permissions\":[]"),
+        ] {
+            assert!(
+                engine_settings(&[agent(name, model)]).is_err(),
+                "{name} {model}"
+            );
+        }
+        assert!(engine_settings(&[
+            agent("first", "standin/alpha"),
+            agent("first", "standin/beta")
+        ])
+        .is_err());
+    }
+
+    #[test]
+    fn the_apps_own_agents_are_two_on_two_models() {
+        let agents = app_agents();
+        assert_eq!(agents.len(), 2);
+        assert_ne!(agents[0].name, agents[1].name);
+        assert_ne!(agents[0].model, agents[1].model);
+        assert!(engine_settings(&agents).is_ok());
     }
 
     #[test]

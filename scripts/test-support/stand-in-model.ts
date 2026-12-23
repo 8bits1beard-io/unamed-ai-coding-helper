@@ -235,12 +235,54 @@ export const APP_PERMISSIONS = [
   { action: "*", resource: "*", effect: "ask" },
 ] as const;
 
+/** An agent the app writes into the engine's settings. */
+export type AppAgent = {
+  name: string;
+  /** The provider and the model, as "provider/model". */
+  model: string;
+};
+
+/**
+ * The engine's settings as the app writes them for these agents: ask
+ * about everything, and every agent with its own model and its own "ask"
+ * rule. Tests hold this equal to what the Rust code writes, through the
+ * file src-tauri/tests/fixtures/settings-two-agents.json.
+ */
+export function appSettingsFor(agents: readonly AppAgent[]) {
+  if (agents.length === 0) {
+    return { permissions: [...APP_PERMISSIONS] };
+  }
+  return {
+    permissions: [...APP_PERMISSIONS],
+    default_agent: agents[0]?.name,
+    agents: Object.fromEntries(
+      agents.map((agent) => [
+        agent.name,
+        {
+          model: agent.model,
+          mode: "primary",
+          permissions: [...APP_PERMISSIONS],
+        },
+      ]),
+    ),
+  };
+}
+
+/** Two agents, one on each of the stand-in's models. */
+export const STAND_IN_AGENTS = [
+  { name: "first", model: `${STAND_IN_PROVIDER}/alpha` },
+  { name: "second", model: `${STAND_IN_PROVIDER}/beta` },
+] as const;
+
 /**
  * Engine settings that name the stand-in as a provider with its two models
- * and their prices, with the app's own permission rules. They grant no
- * permission.
+ * and their prices, with the app's own settings for `agents`. They grant
+ * no permission.
  */
-export function engineSettingsFor(url: string) {
+export function engineSettingsFor(
+  url: string,
+  agents: readonly AppAgent[] = [],
+) {
   const model = (name: StandInModel, label: string) => ({
     name: label,
     cost: { ...STAND_IN_MODELS[name].price },
@@ -248,7 +290,7 @@ export function engineSettingsFor(url: string) {
   });
 
   return {
-    permissions: [...APP_PERMISSIONS],
+    ...appSettingsFor(agents),
     provider: {
       [STAND_IN_PROVIDER]: {
         npm: "@ai-sdk/openai-compatible",

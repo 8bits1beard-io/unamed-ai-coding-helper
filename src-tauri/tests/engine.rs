@@ -18,8 +18,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use app_lib::engine::{
-    free_port, request, start_supervisor, stop_supervisor, wait_until_it_answers, Engine,
-    EngineSettings, Secret, ENGINE_SETTINGS, ENGINE_VERSION,
+    app_agents, free_port, request, start_supervisor, stop_supervisor, wait_until_it_answers,
+    Engine, EngineSettings, Secret, ENGINE_SETTINGS, ENGINE_VERSION,
 };
 use app_lib::relay::Relay;
 
@@ -59,6 +59,7 @@ fn settings(folder: &Path) -> EngineSettings {
         program: engine_program(),
         home: folder.join("engine"),
         pretend_user_home: Some(folder.join("user")),
+        agents: Vec::new(),
     }
 }
 
@@ -148,6 +149,36 @@ fn the_engine_starts_with_the_apps_own_rules_whatever_was_there_before() {
     engine.stop();
 
     assert_eq!(written, ENGINE_SETTINGS);
+    assert!(!written.contains("allow"));
+    fs::remove_dir_all(&folder).ok();
+}
+
+#[test]
+fn the_engine_starts_with_the_apps_two_agents_each_told_to_ask() {
+    // Build plan stage 0.2, fourth point. The agents are the ones the app
+    // itself uses; no sign-in is needed for the engine to start with them.
+    let folder = scratch_folder("agents");
+    let mut settings = settings(&folder);
+    settings.agents = app_agents();
+    let file = settings
+        .home
+        .join("config")
+        .join("opencode")
+        .join("opencode.json");
+
+    let mut engine = Engine::start(&settings).expect("the engine starts");
+    let written = fs::read_to_string(&file).expect("the settings file is there");
+    engine.stop();
+
+    let agents = app_agents();
+    assert_eq!(agents.len(), 2);
+    assert_ne!(agents[0].name, agents[1].name);
+    assert_ne!(agents[0].model, agents[1].model);
+    for agent in &agents {
+        assert!(written.contains(&format!("\"{}\"", agent.name)));
+        assert!(written.contains(&format!("\"{}\"", agent.model)));
+    }
+    assert_eq!(written.matches("\"ask\"").count(), 3);
     assert!(!written.contains("allow"));
     fs::remove_dir_all(&folder).ok();
 }
