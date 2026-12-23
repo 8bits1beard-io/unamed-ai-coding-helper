@@ -4,7 +4,156 @@ Author: Joshua Walderbach
 
 The ordered task list for the current stage. Each task follows the cycle in section 4 of `docs/BUILD_PLAN.md`. A task is done only when every check listed under it passes.
 
-Status: approved by Joshua on 2026-12-20, with the GitHub test runs moved up to T0.1-05.
+Status: stage 0.2 was written on 2026-12-23 and waits for Joshua to read it. Stage 0.1, further down, is complete and was approved by Joshua on 2026-12-20.
+
+## Stage 0.2 Engine (the gate)
+
+Covers F-ENG-1 to F-ENG-3 and the first slice of F-CHAT-1 (build plan section 7, stage 0.2). This stage decides whether the app is built on OpenCode at all. **If a task here cannot be made to work after three attempts, the build stops**, with a report in `docs/PROGRESS.md`. Nothing later is built on an engine that failed.
+
+Working choices for this stage, each to be confirmed by its task and recorded in `docs/DECISIONS.md`:
+
+- **Where the engine files come from.** The npm packages `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`, both exactly 2.6.6, MIT, published from `github.com/anomalyco/opencode`. Each holds the engine program for one system and runs no install script. They come from `registry.npmjs.org`, which the sandbox already allows, and `package-lock.json` pins their checksums. The same files are also on the project's GitHub release page, which would need a new network address.
+- **A stand-in model for the tests.** The automated tests do not call a real model. A small local program, used by tests only, plays the part of two models: it streams a fixed reply and reports token counts, and the test settings give each model a price. This keeps the tests free, repeatable, and able to run in the GitHub runs on both systems with no key. A real model is used twice: once by Joshua with a per-token key (T0.2-09), and when he tries the chat screen.
+- **Where tests run.** `npm run check` and `npm run build:local` run on this machine inside the sandbox. The UI test runs in the GitHub runs only (D36). Whether a test that starts the engine can run inside the sandbox is not known yet; T0.2-02 finds out.
+- **The engine never uses the user's own OpenCode files.** The app gives the engine its own folders for settings and data, so an OpenCode installed on the same machine is neither read nor changed.
+
+### T0.2-00 Task list for stage 0.2
+
+- Serves: build plan section 4 and section 7.
+- Work: this list, through the normal cycle. It also corrects the log of stage 0.1 in two places (see the log entry of 2026-12-23 in `docs/PROGRESS.md`). No code.
+- Checks:
+  - The GitHub jobs pass and a Codex review arrives.
+  - Joshua reads the list. He has not approved it yet.
+- Status: written, in its pull request.
+
+### T0.2-01 The engine inside the app
+
+- Serves: F-ENG-1 (the app ships with OpenCode 2.6.6 inside the installer), D16.
+- Work: add the two engine packages as optional dependencies, pinned to exactly 2.6.6. A script copies the engine program for the current system to the place Tauri expects (`src-tauri/binaries/opencode-<target>`), which is not committed, and refuses a file whose SHA-256 checksum differs from the one recorded in the repository. List the engine under `bundle.externalBin`. The copy runs as part of the existing build commands, so no new command needs allowing. Record the checksums, the size the installers grow by, and where the engine's MIT notice will be shown (F-PLAT-2, built later).
+- Tests written first:
+  - The script maps each supported system to the right package and file name, and fails on any other system.
+  - The script refuses a file with the wrong checksum, and a missing file.
+  - The license check still passes, with both packages counted as part of the app.
+- Checks:
+  - `npm run build:local` passes on this machine with the engine in place.
+  - In the GitHub runs, both installers are built and each contains the engine. The installer check fails if the engine is missing.
+  - The engine file placed by the script, asked for its version, answers 2.6.6 on both systems.
+- Status: open
+
+### T0.2-02 Start and stop the engine with the app
+
+- Serves: F-ENG-1 (both tests), D16.
+- Work: the backend starts the engine in headless server mode when the app starts, on this machine's own address only (127.0.0.1) and on a free port, with its own folders for settings and data. It waits until the engine answers, and stops the engine when the app quits, when the window is closed, and when the app fails. Find out and record: every network address the engine tries to reach when it starts with no model in use, and whether a test that starts the engine can run inside the sandbox.
+- Tests written first:
+  - Started by the backend, the engine answers and reports version 2.6.6.
+  - After the backend stops it, no engine process is left. The same after the backend is ended abruptly.
+  - The engine does not listen on any address other than 127.0.0.1.
+  - The user's own OpenCode folders are not read or written (the test points them at an empty folder and checks it stays empty).
+  - UI test, in the GitHub runs: after the app quits, no engine process is left.
+- Checks:
+  - The tests pass on macOS and Windows in the GitHub runs.
+  - If the engine needs a network address to start, the agent stops and tells Joshua which one. It does not look for another route.
+- Status: open
+
+### T0.2-03 Refuse the wrong engine version
+
+- Serves: F-ENG-3.
+- Work: before any session, the app asks the engine for its version. If it is not exactly the pinned one, the app stops the engine, starts no session and shows a clear message that names both versions.
+- Tests written first:
+  - With a stand-in engine that reports another version, the app shows the message and starts no session.
+  - With the pinned engine, no message is shown.
+  - The pinned version is defined in one place, and a test fails if a second copy differs.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.2-04 The engine's password stays private
+
+- Serves: F-ENG-2 (both tests), spec rule "No secrets and no way to leak them".
+- Work: work out how engine 2.6.6 is protected, starting with the pairing flow noted in `docs/PROGRESS.md` (a single-use code exchanged for a session token), and record what was found. The app creates or obtains the secret at start, keeps it in memory only, and sends it with every request. It is never written to a file, a log, a setting, an error message or the screen, and it is not passed where another program on the machine could read it, if the engine offers a way to avoid that.
+- Tests written first:
+  - A request to the engine without the secret is refused. So is one with a wrong secret.
+  - After a full start, one request and a stop, the secret appears in no file under the app's folders and in nothing the app or the engine printed.
+  - An error from the engine, shown to the user, does not contain the secret.
+- Checks:
+  - The tests pass on both systems.
+  - What is and is not possible is written down plainly, including any way the secret could still be seen that the engine does not let the app close.
+- Status: open
+
+### T0.2-05 A stand-in model for the tests
+
+- Serves: the tests of T0.2-06 to T0.2-10. Not part of the app.
+- Work: a small local program for tests only, speaking a model interface that engine 2.6.6 accepts for a provider the user adds. It offers two models, streams a fixed reply in several pieces, and reports token counts. Test settings for the engine name the two models and give each a price. Find out from the 2.6.6 documentation and packages which interface that is, and record it.
+- Tests written first:
+  - The stand-in answers a request in the chosen interface with a streamed reply and token counts.
+  - A build of the app does not contain the stand-in (the test fails if it is found in what ships).
+- Checks:
+  - The engine, pointed at the stand-in, completes one request with no network access.
+  - If engine 2.6.6 cannot be pointed at a local model at all, stop and tell Joshua. The fallback is tests that use a real model and a key, which changes where and how often they can run.
+- Status: open
+
+### T0.2-06 Send a prompt and receive the streamed reply
+
+- Serves: build plan stage 0.2, third point. Groundwork for F-CHAT-1.
+- Work: add `@opencode/client`, pinned to exactly 2.6.6 (D17). Through it, open a session, send a prompt and receive the reply as it streams. Decide and record where the client runs (the interface or the backend) and how the address and the secret reach it without being stored.
+- Tests written first:
+  - Against the real engine and the stand-in model: a prompt goes in, the reply arrives in more than one piece, and the pieces join to the expected text.
+  - A reply that stops half way is reported as an error, not shown as complete.
+  - The license check passes with the new package.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.2-07 Two agents on two models
+
+- Serves: build plan stage 0.2, fourth point. Groundwork for the agent features. Spec rule "Safe by default".
+- Work: the app writes the engine's settings for two agents, each with its own model. Every agent the app writes gets permission rules of "ask", never the engine's own default, which ran a shell command without asking (D9). No `allow` rule is written that the user did not choose.
+- Tests written first:
+  - One session uses both agents. Every step of the record names its own agent and its own model, and the two differ.
+  - The settings the app writes contain no `allow` rule.
+  - Asked to run a shell command, an agent with these settings does not run it without a permission request.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.2-08 Read the session record
+
+- Serves: build plan stage 0.2, fifth point. Groundwork for the cost features.
+- Work: read a session's record from the engine and turn it into the app's own typed form: for every step, the agent, the model and provider, the cost, the tokens (input, output, reasoning, cache read and cache write) and the times (created, first token, streamed, completed). A session's total is kept as the engine reports it, with the difference from the sum of its steps shown as engine overhead, as the spec's engine test found.
+- Tests written first:
+  - A record made with the stand-in, with known token counts and prices, is read back with exactly those tokens and the cost those prices give.
+  - A record whose total is higher than the sum of its steps is read without error and reports the difference.
+  - A record with a missing or malformed field is refused with a clear error, not read as zero.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.2-09 Real dollar figures with a per-token key (needs Joshua)
+
+- Serves: build plan stage 0.2, sixth point. Spec question Q4.
+- Work: with Joshua present, one short session on a real model, using his per-token key from the operating system keychain. Compare the cost the engine reports with the provider's published prices for the tokens used. Record the figures and the answer to Q4 in `docs/DECISIONS.md`. The key is never typed into the conversation, written to a file or shown.
+- Checks:
+  - The cost reported is not zero and matches the published prices for the tokens counted, or the difference is explained.
+  - Run once, by hand. It is not part of `npm run check` or the GitHub runs.
+- This task waits for Joshua. An unattended run skips it and goes on, because T0.2-10 does not depend on it.
+- Status: open, waiting for Joshua
+
+### T0.2-10 A plain chat screen
+
+- Serves: build plan stage 0.2, seventh point. The first slice of F-CHAT-1. Later stages replace it.
+- Work: one screen in the app. Joshua types a message, picks one of two agents, and sees the reply arrive from the bundled engine, with its token count when it finishes. No styling. If the engine cannot start, has the wrong version or returns an error, the screen says so in plain words. Which two models the two agents use in the real app, and how the key reaches the engine before the key screens of stage 0.4 exist, are for Joshua to decide (see "Waiting on Joshua").
+- Tests written first:
+  - With a pretend engine connection: typing a message and choosing an agent sends that message to that agent; the reply appears as it arrives; the token count appears when it finishes; an error is shown as an error.
+  - UI test, in the GitHub runs, with the real engine and the stand-in model: type a message, pick the second agent, see the fixed reply and its token count. A screenshot is saved.
+- Checks:
+  - The tests pass on both systems.
+  - Joshua installs the build from the GitHub run and sends one real message to each agent.
+- Status: open
+
+### T0.2-11 End of the stage
+
+- Serves: build plan section 7, "Each stage ends with a tag".
+- Work: write the stage summary in `docs/PROGRESS.md`, including a plain statement that the engine passed the gate or did not. Tag `v0.2.0`.
+- Checks:
+  - Every task above is done, or T0.2-09 alone still waits for Joshua and the summary says so.
+  - The tag's run produced both installers, each with the engine inside.
+- Status: open
 
 ## Stage 0.1 Foundation (supervised, one task at a time)
 
