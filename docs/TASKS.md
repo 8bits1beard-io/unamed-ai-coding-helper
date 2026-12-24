@@ -4,7 +4,103 @@ Author: Joshua Walderbach
 
 The ordered task list for the current stage. Each task follows the cycle in section 4 of `docs/BUILD_PLAN.md`. A task is done only when every check listed under it passes.
 
-Status: stage 0.2 is complete (summary in `docs/PROGRESS.md`). The task list for stage 0.3 is written next, as its own task. Joshua approved the stage 0.2 list on 2026-12-23 with one change: the real dollar check moves to stage 0.4 (decision D38). Stage 0.1, further down, is complete and was approved by Joshua on 2026-12-20.
+Status: stage 0.3 is the current stage. The agent wrote its list on 2026-12-23 under Joshua's standing rules (top of `docs/PROGRESS.md`) and works through it without waiting. Stage 0.2 is complete and tagged `v0.2.0`. Joshua approved the stage 0.2 list on 2026-12-23 with one change: the real dollar check moves to stage 0.4 (decision D38). Stage 0.1, further down, is complete and was approved by Joshua on 2026-12-20.
+
+## Stage 0.3 Projects and storage
+
+Covers F-PROJ-1 to F-PROJ-3 (build plan section 7, stage 0.3): the database, the project sidebar, saving as you go, restoring after a crash, and project notes. The agent wrote this list on 2026-12-23 under Joshua's standing rules and works through it without waiting; he reads it when he likes.
+
+Working choices for this stage, each to be confirmed by its task and recorded in `docs/DECISIONS.md`:
+
+- **The database.** SQLite through `rusqlite` 0.44.0, read and written from the Rust side only (D18). SQLite is compiled into the app, so users install nothing. The file lives in the app's own data folder, beside the engine's folder and not inside it.
+- **What the app keeps and what the engine keeps.** The engine keeps its sessions in its own data folder. The app keeps, in its database, everything it needs to show a project again without asking the engine: the projects, each project's conversation as it was shown, its agents and its notes. The engine's session is carried on when it is still there.
+- **What a project is.** A name and a folder (F-PERM-7 speaks of "its project folder"). In this stage the folder is where the engine's sessions for the project run. Nothing in it is read or changed without a permission, and no permission can be given yet (stage 0.6).
+- **Tests.** As in stage 0.2: the stand-in model, the real engine under the runner, and the UI test in the GitHub runs. No real model is needed.
+- **No new look.** The sidebar and the notes are plain, like the chat screen. Stage 0.5 builds the main window.
+
+### T0.3-00 Task list for stage 0.3
+
+- Serves: build plan section 4 and section 7.
+- Work: this list, through the normal cycle. No code.
+- Checks: the GitHub jobs pass and a Codex review arrives.
+- Status: done in its pull request
+
+### T0.3-01 The database
+
+- Serves: build plan stage 0.3, "the database". Groundwork for F-PROJ-1 and F-PROJ-2.
+- Work: add `rusqlite` 0.44.0 with SQLite compiled in. The backend opens one database file in the app's data folder at start, creating it when it is not there. The file records the version of its own layout, and the app brings an older layout up to date one step at a time. The interface gets no way to send SQL (D18).
+- Tests written first:
+  - A database made in an empty folder has the newest layout, and opening it again changes nothing.
+  - A database with an older layout is brought up to date and keeps its rows.
+  - A database with a newer layout than the app knows is refused with a clear message and is not changed.
+  - A file that is not a database is refused with a clear message and is not overwritten.
+  - The license check passes with the new crate, and the app's settings still give the interface no access to the database.
+- Checks: the tests pass on both systems; `npm run build:local` passes; the installers still build.
+- Status: open
+
+### T0.3-02 Projects
+
+- Serves: F-PROJ-1.
+- Work: a project has a name and a folder. The backend can add a project, list the projects and remember which one is open, through named commands. The user chooses the folder with the system's own folder window. A name that is empty, or a folder that is missing or already belongs to another project, is refused in plain words.
+- Tests written first:
+  - A project that was added is listed after the database is closed and opened again, with its name and folder.
+  - Two projects cannot share a folder, and a project needs a name and a folder that exists.
+  - The open project is remembered across a restart.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.3-03 The project sidebar
+
+- Serves: F-PROJ-1, "A sidebar lists projects".
+- Work: a plain list of the projects beside the chat screen, with a way to add one and to open one. With no project yet, the app asks for the first one before any message can be sent. The chat screen belongs to the open project: its session runs in that project's folder.
+- Tests written first:
+  - With a pretend backend: the sidebar lists the projects, marks the open one, and opening another one shows that project's chat.
+  - With the real engine and the stand-in: a session opened for a project runs in that project's folder.
+  - UI test, in the GitHub runs: add two projects, see both in the sidebar, open each.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.3-04 Saving as you go, and projects that share nothing
+
+- Serves: F-PROJ-1 and F-PROJ-2, "Everything is saved as it happens".
+- Work: every message is saved to the database when it is sent, and what comes back is saved as it arrives and when it ends: the reply, the agent and model, the tokens, an error. Each project has its own conversation, its own engine session and its own usage totals.
+- Tests written first:
+  - A message sent in project A is not in project B's history or usage (the spec's test for F-PROJ-1), in the database and in the engine's own record.
+  - A message is in the database before its reply has finished.
+  - A reply that failed is saved as failed, with what had arrived marked as not a complete reply.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.3-05 Pick up where you left off
+
+- Serves: F-PROJ-2.
+- Work: when the app starts, it opens the project that was open and shows its conversation and its agents as they were. A reply that was still arriving when the app ended is shown as interrupted, not as complete. The next message carries on in the same engine session when the engine still has it, and in a new one when it does not.
+- Tests written first:
+  - The spec's test: end the app without warning in the middle of a reply; on restart the conversation and the agent setup are intact, and the half reply is marked as interrupted.
+  - After a restart, the next message is answered with the earlier conversation still known to the model (the stand-in receives the earlier messages).
+  - UI test, in the GitHub runs: send a message, restart the app, see the message and its reply.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.3-06 Project notes
+
+- Serves: F-PROJ-3.
+- Work: each project has notes: a short text of goals, decisions and where work stopped. The user can read and change them on a plain screen, and they are saved as they change. The first request of every new session in the project includes the notes.
+- Tests written first:
+  - The spec's test: start a new session in an existing project; the first request the stand-in receives includes the notes.
+  - Notes changed on the screen are in the database, and are still there after a restart.
+  - A project with no notes sends none, and one project's notes never reach another project's session.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.3-07 End of the stage
+
+- Serves: build plan section 7, "Each stage ends with a tag".
+- Work: write the stage summary in `docs/PROGRESS.md`. Tag `v0.3.0`. Write the task list for stage 0.4.
+- Checks:
+  - Every task above is done.
+  - The tag's run produced both installers.
+- Status: open
 
 ## Stage 0.2 Engine (the gate)
 
@@ -158,7 +254,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Checks:
   - Every task above is done. T0.2-09 is not among them: it moved to stage 0.4 (D38).
   - The tag's run produced both installers, each with the engine inside.
-- Status: done in its pull request (D50). The tag is made after the merge, and its run is noted in the log of `docs/PROGRESS.md`.
+- Status: done, pull request 27 (D50). The tag `v0.2.0` is on `df3e869`.
 
 ## Stage 0.1 Foundation (supervised, one task at a time)
 
