@@ -107,7 +107,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - The app has no field for a Claude password or key under this feature (a source check).
 - Waits on Joshua: spec question Q3. Anthropic's current terms must allow driving a user's own installed Claude Code from a third-party app. The part that only detects Claude Code and explains how to get it is built without waiting. The part that uses it is not built until he answers.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: the first half is done in its pull request (D62): the app finds Claude Code and explains how to get it, with no login form. The second half, using it, waits on Joshua (Q3).
 
 ### T0.4-08 Real dollar figures with a per-token key
 

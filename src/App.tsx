@@ -27,6 +27,7 @@ import { inFlight, loadWhenSettled, saverFor } from "./saving";
 
 /** The replies this window is working on, by project. */
 const FLIGHTS = inFlight();
+import { type ClaudeCode, ClaudePlan, readClaudeCode } from "./claude-plan";
 import { createServers, LocalModels, type ServersView } from "./local-models";
 import { Notes, notesByProject, type NotesView } from "./notes";
 import { readStorage, type Storage, StorageNotice } from "./storage";
@@ -282,6 +283,28 @@ function Local() {
   );
 }
 
+/** Whether Claude Code is on this computer, and how to get it if not. */
+function Claude() {
+  const call = useMemo(() => backendCall(), []);
+  const [found, setFound] = useState<ClaudeCode | null>(null);
+
+  useEffect(() => {
+    let gone = false;
+    if (call !== null) {
+      void readClaudeCode(call).then((answer) => {
+        if (!gone) {
+          setFound(answer);
+        }
+      });
+    }
+    return () => {
+      gone = true;
+    };
+  }, [call]);
+
+  return call === null ? null : <ClaudePlan found={found} />;
+}
+
 export function App() {
   const [engine, setEngine] = useState<EngineStatus | null>(null);
   const [storage, setStorage] = useState<Storage | null>(null);
@@ -317,6 +340,7 @@ export function App() {
       ) : null}
       {/* Last on the page, after everything the earlier stages put there. */}
       <Local />
+      <Claude />
     </main>
   );
 }

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
 
+pub mod claude_code;
 pub mod engine;
 pub mod local;
 pub mod notes;
@@ -297,6 +298,13 @@ fn notes_save(
     with_store(&store, |store| store.set_notes(project, &notes))
 }
 
+/// Whether Claude Code is on this computer (feature F-PROV-3). The app
+/// looks for the program by name and does nothing else with it.
+#[tauri::command]
+fn claude_code_status() -> claude_code::Status {
+    claude_code::status()
+}
+
 /// The longest the app waits for a model server at each step.
 const SERVER_LIMIT: std::time::Duration = std::time::Duration::from_secs(3);
 
@@ -463,6 +471,7 @@ pub fn run() {
             session_remember,
             notes_load,
             notes_save,
+            claude_code_status,
             local_servers,
             local_server_add,
             local_server_remove,
