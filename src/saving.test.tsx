@@ -575,3 +575,53 @@ test("a reply saved as arriving that no screen is working on is not waited for",
   expect(turn?.error).toContain("was not saved to its end");
   expect(earlier?.session).toEqual({ id: "ses_1", agent: "first" });
 });
+
+test("a reply that ends while the conversation is being read is read again, not marked as incomplete", async () => {
+  const saved = (reply: string, done: boolean) => ({
+    turns: [
+      {
+        id: 1,
+        agent: "first",
+        model: "maker/model-one",
+        question: "Hello.",
+        reply,
+        notes: [],
+        tokens: done ? tokens(10, 2) : null,
+        error: null,
+        done,
+      },
+    ],
+    session: null,
+  });
+  let underWay = true;
+  let loads = 0;
+
+  const earlier = await loadWhenSettled(
+    () => {
+      loads += 1;
+      if (loads === 1) {
+        // The answer was made while the reply was arriving, and the reply
+        // ends before the answer is delivered.
+        const stale = saved("Good d", false);
+        underWay = false;
+        return Promise.resolve(stale);
+      }
+      return Promise.resolve(saved("Good day.", true));
+    },
+    3,
+    {
+      show: () => {},
+      wait: () => Promise.resolve(),
+      gone: () => false,
+      live: () => underWay,
+    },
+  );
+
+  expect(loads).toBe(2);
+  expect(earlier?.turns[0]).toMatchObject({
+    reply: "Good day.",
+    done: true,
+    error: null,
+    tokens: { input: 10, output: 2 },
+  });
+});

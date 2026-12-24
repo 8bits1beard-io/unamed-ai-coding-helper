@@ -94,6 +94,10 @@ export async function loadWhenSettled(
   },
 ): Promise<Earlier | null> {
   for (;;) {
+    // Asked before reading: a reply that was under way when the reading
+    // began may have ended since, and then what was read is out of date,
+    // not abandoned. It is read again.
+    const underWay = screen.live();
     const saved = await loadConversation(call, project);
     if (screen.gone()) {
       return null;
@@ -101,7 +105,7 @@ export async function loadWhenSettled(
     if (saved.turns.every((turn) => turn.done)) {
       return saved;
     }
-    if (!screen.live()) {
+    if (!underWay) {
       return {
         turns: saved.turns.map((turn) =>
           turn.done
