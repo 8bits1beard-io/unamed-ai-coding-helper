@@ -24,14 +24,14 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 
 ## Where things stand
 
-- Stage: 0.4 Providers and keys. Its task list is in `docs/TASKS.md`, written by the agent under the standing rules; the choices behind it are D58. Stage 0.3 is complete (its summary is below; for its tag `v0.3.0` see "Waiting on Joshua" and the log). Stage 0.2 is complete and tagged `v0.2.0`, and **the engine passed the gate**; stage 0.1 is tagged `v0.1.0`.
-- Done in stage 0.4: T0.4-00 (the task list, D58), T0.4-01 (the keychain, D59), T0.4-05 (local models, D61), the first half of T0.4-07 (finding Claude Code, D62), the local half of T0.4-04 (choosing a local model for an agent, D63). Begun and waiting on Joshua: T0.4-02 (API keys, D60).
+- Stage: 0.4 Providers and keys is complete as far as it can be without Joshua (its summary is below) and is tagged `v0.4.0` once its last pull request is merged with "Checks on macOS" passed. Stage 0.3 is tagged `v0.3.0`. Stage 0.2 is tagged `v0.2.0`, and **the engine passed the gate**; stage 0.1 is tagged `v0.1.0`.
+- Done in stage 0.4: T0.4-00 (the task list, D58), T0.4-01 (the keychain, D59), T0.4-02 (API keys, D60, D67, D68), T0.4-03 (other providers, D68), T0.4-04 (the live model list, D63, D68), T0.4-05 (local models, D61), T0.4-06 (the catalogue and the ChatGPT sign-in, D64, D69), the first half of T0.4-07 (finding Claude Code, D62), T0.4-09 (end of the stage). Carried over, waiting on Joshua and blocking nothing: the second half of T0.4-07 (Q3) and T0.4-08 (a per-token key).
 - Done in stage 0.3: T0.3-00 (the task list, D51), T0.3-01 (the database, D52), T0.3-02 (projects in the database, D53), T0.3-03 (the project sidebar, D54), T0.3-04 (saving as you go, D55), T0.3-05 (pick up where you left off, D56), T0.3-06 (project notes, D57), T0.3-07 (end of the stage).
 - Done in stage 0.2: T0.2-00, T0.2-00a, T0.2-01 (the engine is inside the app, D39), T0.2-02 (the app starts and stops it, D40), T0.2-03 (a wrong engine version is refused, D41), T0.2-04 (the password stays private, D42), T0.2-05 (the stand-in model, D43), T0.2-06 (a prompt and its streamed reply, D44; the engine always starts with an "ask about everything" rule, D45), T0.2-07 (two agents on two models, D46), T0.2-10 (the plain chat screen, D47; Joshua tried it with both real models and both replied, D49), T0.2-08 (the session record, D48), T0.2-11 (the stage summary; the app's version is 0.2.0, D50).
 - **Every trial server must be stopped by the same command that started it, or run on a time limit, so that none is left running** (Joshua, 2026-12-23). The sandbox refuses signals to a process that an earlier command started, and it hides such processes from `pgrep` and `lsof`. For the engine, use `scripts/test-support/test-engine.ts`: its runner stops the engine when the script that started it ends, however it ends, and after five minutes in any case.
 - **The engine fetches its makers' public list of models when the app starts it** (Joshua, 2026-12-24, after the trial in D64). Engines started by tests do not: no test reaches the network. The earlier instruction to keep the fetch off (2026-12-23) is replaced by this.
 - **How the interface calls the backend is settled** (Joshua, 2026-12-23): as recorded in D41, through the door Tauri gives the page, without Tauri's JavaScript library.
-- Next: push the stage 0.4 branches through the cycle one at a time, then T0.4-06 (ChatGPT sign-in), T0.4-02 and T0.4-03 (keys, by the relay Joshua chose, D60), the rest of T0.4-04 (the live model list). T0.4-07 stays at finding Claude Code until Q3 is answered. T0.4-08 waits for a per-token key and blocks nothing.
+- Next: T0.5-00, the task list for stage 0.5.
 - When waiting for GitHub, watch the run with a plain `gh` command; if a timer is declined, check again every few minutes (Joshua, 2026-12-23).
 - Engine files (found on 2026-12-23): OpenCode 2.6.6 is published two ways. As npm packages, one per system, `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`, MIT, no install script, about 235 MB and 274 MB unpacked, from `registry.npmjs.org`, which the sandbox already allows. And as files on the GitHub release `v2.6.6` of `anomalyco/opencode`, with SHA-256 checksums, which `github.com` hands on to `release-assets.githubusercontent.com`, an address not on the list. The task list uses the npm packages.
 - State: every task of stage 0.1 is done. The app starts its own engine, shows a plain chat screen with two agents on two models, and can read a session's record.
@@ -114,6 +114,43 @@ Read on 2026-12-23: seven open, all in packages that only development tools use.
 - 6, medium, `css-what` (fixed in 8.1.0): passes on unsafe characters in a CSS selector. Brought by `cheerio` inside `webdriverio`. Does not ship.
 - 3 and 1, medium, `minimatch` (fixed in 11.0.8 and 11.0.1): wrong or slow matching of file patterns. Brought by `mocha` and `archiver` inside the UI test tools. Does not ship.
 - 2, medium, `glob` (fixed in 14.0.6): a missing limit on ignore patterns. Brought by `mocha`. Does not ship.
+
+## Stage 0.4 summary
+
+Written on 2026-12-24 as part of T0.4-09, the last task of the stage. The tag `v0.4.0` goes on the merge of that task, once "Checks on macOS" has passed on it.
+
+**Providers and keys are in, except what only Joshua can supply.** F-PROV-1, F-PROV-2, F-PROV-4, F-PROV-5 and F-PROV-6 are built. F-PROV-3 is built as far as finding Claude Code. Each of the spec's tests for them is held by an automated test, with one limit said below: no test uses a real key or a real sign-in.
+
+- **What exists.**
+  - A key for OpenAI, Anthropic, Google Gemini or OpenRouter, or for any OpenAI-compatible provider added by name and address, is kept in the system's keychain. **The key never enters the engine** (Joshua's choice, D60): the engine is given a pass that only works on this machine, and the app puts the key in on the way to the provider and takes it out of whatever comes back.
+  - Ollama and LM Studio on the computer are found without settings, and a server elsewhere can be added by address.
+  - The engine's own sign-in with a ChatGPT plan is started from the app and finished in the user's browser. The app never sees the password and never asks the engine for what the sign-in holds.
+  - Each provider's models are listed live, from the provider, each time they are asked for. Any listed model can be given to an agent, and the agent can have its own model back. No model list is written into the app; the two model names of stage 0.2 remain as what an agent uses until one is chosen (Joshua, 2026-12-24: fine as it is).
+  - The engine fetches its makers' public list of models when the app starts it (Joshua, after the trial of D64). Engines in tests do not.
+  - The app says whether Claude Code is installed and how to get it, and has no login form for Claude.
+- **The spec's tests, and what holds each.**
+  - A saved key is not in any file the app writes: the engine test `src-tauri/tests/keys.rs`, which answers a prompt with the key and then searches every file; and the UI test, which reads the whole page. The key is still there after a restart: the after-restart UI test, with the runner's real keychain.
+  - A ChatGPT sign-in that completes makes the provider's models appear, and one that fails leaves the app as it was and says why: tests with a pretend engine, in the backend and on the screen. With the real engine: the sign-in starts at `auth.openai.com`, is pending, and is gone when cancelled.
+  - With no Claude Code, the screen shows how to get it and no login form: unit tests for both cases and the UI test for the case the runner has.
+  - A running Ollama's models appear without settings, and a remote address lists its models: UI tests against stand-ins that answer as the two programs are documented to.
+  - A custom endpoint is accepted and runs a prompt: the UI test adds one, with a key, and gets its reply.
+  - The picker shows what the provider lists: UI tests for local servers and for a provider with a key.
+- **Not shown by any test, and it could not be.** No real key was used at any of the four well-known providers; their addresses and the way each takes a key are from their documentation. No real ChatGPT sign-in was made from the app. Both are on Joshua's list of hand checks. Dollar figures with a per-token key (T0.4-08) wait for a key.
+- **How it went.** Pull requests 36 to 40. The work was built as a stack of branches while pull request 36 waited for a macOS machine, then merged in three groups under the faster rules of D70. No task was blocked. Decisions D58 to D70.
+- **What the stage taught.**
+  - Codex found two things in each of the three groups, six in all, every one right. The one that mattered most: a provider that repeats the key in an error would have got it into the chat and the saved conversation. All six were fixed with a test, each as the first item of the next pull request.
+  - The engine's lists for a folder are empty until it is first asked, then fill within a second or two. A first finding that the lists needed the fetched catalogue was wrong and was corrected (D64).
+  - A port that was free when it was chosen can be taken a moment later. With twenty engines starting at once in the tests this showed about one run in ten; the app now tries another port (D66).
+  - One test helper read too much: it called a server removable if its row held any button. A new feature added buttons, and two UI tests failed on Windows while the app was right. Helpers should look for the thing itself.
+  - GitHub's macOS machines were the bottleneck of the day. `macos-15` was tried and was worse than `macos-26` (D65). Joshua changed the rules so that a pull request no longer waits for them (D70).
+- **Still open for Joshua.**
+  - Spec question Q3, for the second half of F-PROV-3.
+  - A per-token key, for T0.4-08.
+  - The hand checks under "Waiting on Joshua": a real ChatGPT sign-in, a real key, the real Ollama or LM Studio, the keychain on his own Mac.
+  - "Decisions for Joshua to review", D58 to D70. D69 and the fixed model names he has already seen.
+  - Apply `docs/pending/build-plan.md`, which now also holds the faster rules.
+- **Known and not acted on.** The seven Dependabot alerts, unchanged: one high, all in development tools, none in the app.
+- **Not done in this stage, by design.** Using Claude Code (Q3). Dollar figures (T0.4-08, stage 0.7). Agents of the user's own, and any look: the Providers part of the page is plain until stage 0.5.
 
 ## Stage 0.3 summary
 
@@ -273,6 +310,7 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 | T0.1-12 | Small to medium, same session | One documentation pass, one guard script with sixteen tests, two live demonstrations. |
 | T0.1-12a | Medium, same session | Three Codex reviews, three sets of changes prepared for Joshua to apply, sandbox trials, three documentation passes. |
 | T0.1-13 | Small, same session | A README, two files placed by Joshua, the stage summary. |
+| Stage 0.4, T0.4-00 to T0.4-09 | Large, one long session day | Five pull requests. Most of the waiting was for macOS machines on GitHub, until the rules changed (D70). Six Codex findings, one failed UI run. |
 | Stage 0.3, T0.3-00 to T0.3-07 | Large, two session days | Eight pull requests. Most of the time went to waiting for GitHub and to ten Codex findings in T0.3-04 to T0.3-06, each fixed with a test first. |
 
 ## Log
@@ -420,4 +458,6 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: Pull request 37 merged (`0ea3935`). Codex on pull request 38, two findings, both fixed as the first item of the next pull request: two servers whose addresses differ only in punctuation got the same name in the engine's settings; and a model chosen while the engine was still starting was saved although the app refused the change.
 - 2026-12-24: Pull request 38: "Checks on Windows" failed in the UI tests, twice the same thing. The page reader of the tests called a server removable if its row held any button; since a model can be chosen, every row holds buttons. The app was right. The Remove button now carries a name of its own and the reader looks for that one. ("Checks on macOS" was cancelled there for lack of a machine.)
 - 2026-12-24: Pull request 38 merged (`9507d8a`); both "Checks on Windows" and "Checks on macOS" passed on it, the macOS UI tests and the real macOS keychain included. Codex on pull request 39, two findings, both fixed as the first item of the next pull request. The important one: a provider that repeats the key in its answer got it back to the engine, and so into the chat and the saved conversation; the app now takes the key out of everything a provider sends back, headers and body, also when it arrives in pieces. The other: a message could be sent while a model change was still being checked, and the restart then cut its reply short; the chat is now away from the moment a change begins.
+- 2026-12-24: Pull request 39 merged (`acc3369`): "Checks on Windows" passed with the new UI tests for providers and for the ChatGPT section; "Checks on macOS" was cancelled for lack of a machine and was not waited for (D70).
+- 2026-12-24: T0.4-09. The stage summary, and the version 0.4.0 in its five places. The tag `v0.4.0` is made after the merge, and only once "Checks on macOS" has passed on this pull request's last commit (D70).
 
