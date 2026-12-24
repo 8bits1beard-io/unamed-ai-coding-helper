@@ -130,7 +130,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - A record whose total is higher than the sum of its steps is read without error and reports the difference.
   - A record with a missing or malformed field is refused with a clear error, not read as zero.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: done in its pull request (D48). The relay also passes on a read of one session, for its total.
 
 ### T0.2-09 Real dollar figures with a per-token key (moved to stage 0.4)
 
@@ -149,7 +149,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Checks:
   - The tests pass on both systems.
   - Joshua installs the build from the GitHub run and sends one real message to each agent.
-- Status: done in its pull request (D47), except the last check, which is Joshua's: install the build and send one real message to each agent. The relay now passes on only what the app uses.
+- Status: done, pull request 25 (D47). The relay now passes on only what the app uses. Joshua installed the build on 2026-12-23 and sent one real message to each agent through his ChatGPT plan; both replied (D49).
 
 ### T0.2-11 End of the stage
 
