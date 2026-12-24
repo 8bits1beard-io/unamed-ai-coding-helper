@@ -13,6 +13,7 @@ pub mod models;
 pub mod notes;
 pub mod outbound;
 pub mod projects;
+pub mod providers;
 pub mod relay;
 pub mod secrets;
 pub mod store;
@@ -305,6 +306,23 @@ fn notes_save(
 /// be started again when a choice changes.
 struct BaseSettings(Result<EngineSettings, String>);
 
+/// Everything needed to start the engine again with other settings.
+struct Restarting {
+    engine: SharedEngine,
+    agents: SharedAgents,
+    relay: SharedRelay,
+    base: BaseSettings,
+}
+
+type SharedRestarting = Arc<Restarting>;
+
+impl Restarting {
+    /// Stops the engine and starts it again with these settings.
+    fn with(&self, settings: Result<EngineSettings, String>) -> Result<(), String> {
+        restart_engine(&self.engine, &self.agents, &self.relay, settings)
+    }
+}
+
 /// The engine's settings with the user's choices of models put in.
 fn settings_with_choices(
     base: &Result<EngineSettings, String>,
@@ -314,6 +332,67 @@ fn settings_with_choices(
         settings.local_providers = models::apply(&mut settings.agents, choices);
         settings
     })
+}
+
+/// The app's way out to providers that take a key, and where their keys
+/// are kept (decisions D60 and D67).
+struct KeyedState {
+    /// The app's own listener, or why it could not be started.
+    outbound: Result<outbound::Outbound, String>,
+    vault: Arc<dyn providers::Vault>,
+    /// How the app itself asks a provider for its list of models.
+    agent: ureq::Agent,
+}
+
+type SharedKeyed = Arc<KeyedState>;
+
+impl KeyedState {
+    fn new(vault: Arc<dyn providers::Vault>) -> Self {
+        let keys = Arc::clone(&vault);
+        Self {
+            outbound: outbound::Outbound::start(Arc::new(move |provider: &str| {
+                keys.find(&providers::key_name(provider))
+            })),
+            vault,
+            agent: outbound::agent(),
+        }
+    }
+}
+
+/// The engine's settings with every choice the user has made put in: the
+/// models from servers on their own machines, and the models from
+/// providers with a key. The app's listener is told the providers there
+/// are now.
+fn settings_now(
+    base: &Result<EngineSettings, String>,
+    store: &Store,
+    keyed: &KeyedState,
+) -> Result<EngineSettings, String> {
+    let agents = engine::app_agents();
+    let mut settings = settings_with_choices(base, &models::choices_for(store, &agents))?;
+    if let Ok(outbound) = &keyed.outbound {
+        let reached = providers::all(store)?;
+        outbound.set_routes(
+            reached
+                .iter()
+                .map(|provider| (provider.id.clone(), provider.address.clone())),
+        );
+        let listened: Vec<models::Listened> = reached
+            .into_iter()
+            .map(|provider| models::Listened {
+                base: outbound.address_of(&provider.id),
+                id: provider.id,
+                name: provider.name,
+            })
+            .collect();
+        settings.local_providers.extend(models::apply_keyed(
+            &mut settings.agents,
+            &models::keyed_for(store, &agents),
+            &listened,
+            outbound.pass(),
+        ));
+    }
+    Ok(settings)
 }
 
 /// Stops the engine and starts it again with other settings. Open
@@ -356,6 +435,7 @@ fn model_choices(store: tauri::State<'_, SharedStore>) -> Result<models::Choices
     with_store(&store, |store| {
         Ok(models::Choices {
             choices: models::choices_for(store, &agents),
+            keyed: models::keyed_for(store, &agents),
             agents: agents.iter().map(|agent| agent.name.clone()).collect(),
         })
     })
@@ -370,35 +450,217 @@ async fn agent_model_choose(
     agent: String,
     chosen: Option<(String, String)>,
     store: tauri::State<'_, SharedStore>,
-    engine: tauri::State<'_, SharedEngine>,
-    agents: tauri::State<'_, SharedAgents>,
-    relay: tauri::State<'_, SharedRelay>,
-    base: tauri::State<'_, BaseSettings>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
 ) -> Result<(), String> {
-    let (store, engine, agents, relay) = (
+    let (store, restarting, keyed) = (
         Arc::clone(&store),
-        Arc::clone(&engine),
-        Arc::clone(&agents),
-        Arc::clone(&relay),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
     );
-    let base = base.0.clone();
     while_asking_servers(move || {
         let known = engine::app_agents();
-        let choices = with_store(&store, |store| {
+        let settings = with_store(&store, |store| {
             match &chosen {
                 Some((address, model)) => {
                     models::pick(store, &known, &agent, address, model, SERVER_LIMIT)?;
                 }
                 None => store.forget_model(&agent)?,
             }
-            Ok(models::choices_for(store, &known))
+            Ok(settings_now(&restarting.base.0, store, &keyed))
         })?;
-        restart_engine(
-            &engine,
-            &agents,
-            &relay,
-            settings_with_choices(&base, &choices),
-        )
+        restarting.with(settings)
+    })
+    .await
+}
+
+/// The providers that take a key, and whether each has one saved
+/// (features F-PROV-1 and F-PROV-5). No key is in the answer.
+#[tauri::command]
+async fn providers_list(
+    store: tauri::State<'_, SharedStore>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<Vec<providers::Provider>, String> {
+    let (store, keyed) = (Arc::clone(&store), Arc::clone(&keyed));
+    while_asking_servers(move || {
+        with_store(&store, |store| {
+            providers::listed(store, keyed.vault.as_ref())
+        })
+    })
+    .await
+}
+
+/// Saves the key the user pasted for a provider, in the keychain. It is
+/// used from the next request on; the engine is not started again.
+#[tauri::command]
+async fn provider_key_save(
+    provider: String,
+    key: String,
+    store: tauri::State<'_, SharedStore>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, keyed) = (Arc::clone(&store), Arc::clone(&keyed));
+    while_asking_servers(move || {
+        with_store(&store, |store| {
+            providers::save_key(store, keyed.vault.as_ref(), &provider, key)
+        })
+    })
+    .await
+}
+
+/// Removes a provider's key from the keychain. It stops working at once.
+#[tauri::command]
+async fn provider_key_remove(
+    provider: String,
+    store: tauri::State<'_, SharedStore>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, keyed) = (Arc::clone(&store), Arc::clone(&keyed));
+    while_asking_servers(move || {
+        with_store(&store, |store| {
+            providers::remove_key(store, keyed.vault.as_ref(), &provider)
+        })
+    })
+    .await
+}
+
+/// What the app's listener needs to know after the providers changed.
+fn tell_the_listener(store: &Store, keyed: &KeyedState) -> Result<(), String> {
+    if let Ok(outbound) = &keyed.outbound {
+        outbound.set_routes(
+            providers::all(store)?
+                .into_iter()
+                .map(|provider| (provider.id, provider.address)),
+        );
+    }
+    Ok(())
+}
+
+/// Adds an OpenAI-compatible endpoint of the user's own: a name, an
+/// address and a key (feature F-PROV-5).
+#[tauri::command]
+async fn provider_add(
+    name: String,
+    address: String,
+    key: String,
+    store: tauri::State<'_, SharedStore>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, keyed) = (Arc::clone(&store), Arc::clone(&keyed));
+    while_asking_servers(move || {
+        with_store(&store, |store| {
+            providers::add_endpoint(store, keyed.vault.as_ref(), &name, &address, key)?;
+            tell_the_listener(store, &keyed)
+        })
+    })
+    .await
+}
+
+/// Removes an endpoint the user added, with its key. An agent that used
+/// one of its models goes back to its own, and the engine is then started
+/// again.
+#[tauri::command]
+async fn provider_remove(
+    endpoint: i64,
+    store: tauri::State<'_, SharedStore>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, restarting, keyed) = (
+        Arc::clone(&store),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
+    );
+    while_asking_servers(move || {
+        let settings = with_store(&store, |store| {
+            let removed = providers::remove_endpoint(store, keyed.vault.as_ref(), endpoint)?;
+            tell_the_listener(store, &keyed)?;
+            let mut was_used = false;
+            for choice in models::keyed_for(store, &engine::app_agents()) {
+                if choice.provider == removed {
+                    store.forget_model(&choice.agent)?;
+                    was_used = true;
+                }
+            }
+            Ok(was_used.then(|| settings_now(&restarting.base.0, store, &keyed)))
+        })?;
+        match settings {
+            Some(settings) => restarting.with(settings),
+            None => Ok(()),
+        }
+    })
+    .await
+}
+
+/// A provider and its key, for a request the app makes itself.
+fn provider_and_key(
+    store: &SharedStore,
+    keyed: &KeyedState,
+    provider: &str,
+) -> Result<(providers::Reached, secrets::Credential), String> {
+    let reached = with_store(store, |store| providers::one(store, provider))?;
+    let key = keyed
+        .vault
+        .find(&providers::key_name(&reached.id))?
+        .ok_or_else(|| format!("Save a key for {} first.", reached.name))?;
+    Ok((reached, key))
+}
+
+/// The models a provider lists now, asked with the user's key (feature
+/// F-PROV-6). Nothing is kept: the list is the provider's own each time.
+#[tauri::command]
+async fn provider_models(
+    provider: String,
+    store: tauri::State<'_, SharedStore>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<Vec<String>, String> {
+    let (store, keyed) = (Arc::clone(&store), Arc::clone(&keyed));
+    while_asking_servers(move || {
+        let (reached, key) = provider_and_key(&store, &keyed, &provider)?;
+        providers::models_of(&keyed.agent, &reached, &key)
+    })
+    .await
+}
+
+/// Gives an agent a model of a provider with a key and starts the engine
+/// again with it. The agent must be one of the app's, the provider must
+/// have a key, and it must list that model now.
+#[tauri::command]
+async fn agent_model_choose_keyed(
+    agent: String,
+    provider: String,
+    model: String,
+    store: tauri::State<'_, SharedStore>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, restarting, keyed) = (
+        Arc::clone(&store),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
+    );
+    while_asking_servers(move || {
+        if !engine::app_agents().iter().any(|known| known.name == agent) {
+            return Err("There is no such agent.".to_owned());
+        }
+        if let Err(problem) = &keyed.outbound {
+            return Err(format!(
+                "The app cannot reach providers with a key: {problem}."
+            ));
+        }
+        let (reached, key) = provider_and_key(&store, &keyed, &provider)?;
+        let listed = providers::models_of(&keyed.agent, &reached, &key)?;
+        if !listed.contains(&model) {
+            return Err(format!(
+                "{} does not list that model any more. Look again and choose one it lists.",
+                reached.name
+            ));
+        }
+        let settings = with_store(&store, |store| {
+            store.choose_keyed(&agent, &reached.id, &model)?;
+            Ok(settings_now(&restarting.base.0, store, &keyed))
+        })?;
+        restarting.with(settings)
     })
     .await
 }
@@ -552,6 +814,7 @@ pub fn run() {
     let agents_at_setup = Arc::clone(&shared_agents);
     let shared_relay = SharedRelay::default();
     let relay_at_exit = Arc::clone(&shared_relay);
+    let relay_at_setup = Arc::clone(&shared_relay);
 
     // The UI tests control the app through this driver. It listens on a
     // local port, so it is built in only when asked for (see `ui-test` in
@@ -579,6 +842,13 @@ pub fn run() {
             claude_code_status,
             model_choices,
             agent_model_choose,
+            providers_list,
+            provider_key_save,
+            provider_key_remove,
+            provider_add,
+            provider_remove,
+            provider_models,
+            agent_model_choose_keyed,
             local_servers,
             local_server_add,
             local_server_remove,
@@ -605,13 +875,13 @@ pub fn run() {
                 }
                 Err(_) => (store, None),
             };
-            // The models the user chose for the agents, read before the
-            // engine's settings are written.
-            let choices = store
-                .as_ref()
-                .map(|store| models::choices_for(store, &engine::app_agents()))
-                .unwrap_or_default();
-            app.manage(SharedStore::new(Mutex::new(store)));
+            // Keys are kept in the system's keychain, under the app's own
+            // identifier.
+            let keyed: SharedKeyed = Arc::new(KeyedState::new(Arc::new(secrets::Keychain::new(
+                &app.config().identifier,
+            ))));
+            app.manage(Arc::clone(&keyed));
+
             // Kept until the app ends.
             app.manage(running);
             app.manage(DataFolder(data.unwrap_or_default()));
@@ -635,10 +905,20 @@ pub fn run() {
                 });
 
             // An agent the user chose a model for gets that model, and
-            // the engine is told of the server it comes from.
+            // the engine is told where it comes from. The choices are
+            // read before the engine's settings are written.
             let base = settings;
-            let settings = settings_with_choices(&base, &choices);
-            app.manage(BaseSettings(base));
+            let settings = match &store {
+                Ok(store) => settings_now(&base, store, &keyed),
+                Err(_) => base.clone(),
+            };
+            app.manage(SharedRestarting::new(Restarting {
+                engine: Arc::clone(&shared_engine),
+                agents: Arc::clone(&agents_at_setup),
+                relay: Arc::clone(&relay_at_setup),
+                base: BaseSettings(base),
+            }));
+            app.manage(SharedStore::new(Mutex::new(store)));
 
             if let (Ok(settings), Ok(mut agents)) = (&settings, agents_at_setup.lock()) {
                 agents.clone_from(&settings.agents);
@@ -820,6 +1100,60 @@ mod tests {
             settings_with_choices(&Err("no folder".to_owned()), &[]).unwrap_err(),
             "no folder"
         );
+    }
+
+    #[test]
+    fn the_settings_hold_a_model_from_a_provider_with_a_key_at_the_apps_own_address() {
+        use super::{settings_now, EngineSettings, KeyedState};
+        use crate::engine::{app_agents, LocalProvider};
+        use crate::providers::tests::{Memory, Place};
+        use std::sync::Arc;
+        let place = Place::new("settings-now");
+        let store = place.store();
+        let keyed = KeyedState::new(Arc::new(Memory::default()));
+        let base = Ok(EngineSettings {
+            supervisor: "supervisor".into(),
+            program: "program".into(),
+            home: "home".into(),
+            pretend_user_home: None,
+            agents: app_agents(),
+            test_provider: None,
+            local_providers: Vec::new(),
+            fetch_catalogue: false,
+        });
+        let second = app_agents()[1].name.clone();
+
+        // With no choice the settings are the app's own.
+        let plain = settings_now(&base, &store, &keyed).expect("settings");
+        assert_eq!(plain.agents, app_agents());
+        assert!(plain.local_providers.is_empty());
+
+        store
+            .choose_keyed(&second, "key-openai", "some-model")
+            .expect("kept");
+        let settings = settings_now(&base, &store, &keyed).expect("settings");
+
+        let outbound = keyed.outbound.as_ref().expect("the app listens");
+        assert_eq!(settings.agents[0], app_agents()[0]);
+        assert_eq!(settings.agents[1].model, "key-openai/some-model");
+        assert_eq!(
+            settings.local_providers,
+            [LocalProvider {
+                id: "key-openai".to_owned(),
+                name: "OpenAI".to_owned(),
+                base: outbound.address_of("key-openai"),
+                models: vec!["some-model".to_owned()],
+                pass: Some(outbound.pass().to_owned()),
+            }]
+        );
+
+        // A choice whose provider is no longer there changes nothing.
+        store
+            .choose_keyed(&second, "key-endpoint-41", "some-model")
+            .expect("kept");
+        let gone = settings_now(&base, &store, &keyed).expect("settings");
+        assert_eq!(gone.agents, app_agents());
+        assert!(gone.local_providers.is_empty());
     }
 
     #[test]

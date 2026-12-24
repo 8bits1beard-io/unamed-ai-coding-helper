@@ -75,6 +75,13 @@ pub(crate) const STEPS: &[Step] = &[
         kind TEXT NOT NULL CHECK (kind IN ('ollama', 'lmstudio')),
         address TEXT NOT NULL UNIQUE CHECK (length(address) > 0)
     ) STRICT;",
+    // 6: providers of the user's own that take a key, by a name and an
+    // address. The key is in the keychain, never here.
+    "CREATE TABLE endpoints (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE CHECK (length(name) > 0),
+        address TEXT NOT NULL CHECK (length(address) > 0)
+    ) STRICT;",
 ];
 
 /// The app's database, open.
