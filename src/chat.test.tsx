@@ -45,6 +45,10 @@ function pretend(
       return Promise.resolve(`ses_${sessions}`);
     },
     hasSession: () => Promise.resolve(true),
+    addNotes: (sessionID, notes) => {
+      NOTES_LOG.push(`engine: notes ${sessionID} ${notes}`);
+      return Promise.resolve();
+    },
     switchAgent: (sessionID, agent) => {
       calls.push(`switch ${sessionID} ${agent}`);
       return Promise.resolve();
@@ -57,6 +61,9 @@ function pretend(
   };
   return { conversations, calls, options };
 }
+
+/** Notes are tested in saving.test.tsx; here they are only taken. */
+const NOTES_LOG: string[] = [];
 
 /** Everything the screen was told to show, in order. */
 function shown() {

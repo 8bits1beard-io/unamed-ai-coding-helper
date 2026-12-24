@@ -66,6 +66,11 @@ export type ChatOptions = {
   folder?: string;
   /** Left out, nothing is saved. */
   saver?: Saver;
+  /**
+   * Reads the project's notes as they are now. They are put into every
+   * new session before its first message. Left out, there are none.
+   */
+  notes?: () => Promise<string>;
   /** The conversation so far, to be shown again and carried on. */
   earlier?: Earlier;
   /**
@@ -149,6 +154,8 @@ export function createChat(
   // The session as the saver last took it. When saving it failed, it is
   // saved again before the next message is asked.
   let kept = session;
+  // The session that still has to be given the project's notes.
+  let withoutNotes: string | null = null;
   // A saved session is from an earlier start of the app. The engine may
   // no longer have it, so it is looked for before its first use.
   let lookedFor = session === null;
@@ -281,9 +288,19 @@ export function createChat(
           id: await conversations.startAgentSession(agent.name, folder),
           agent: agent.name,
         };
+        withoutNotes = session.id;
       } else if (session.agent !== agent.name) {
         await conversations.switchAgent(session.id, agent.name);
         session = { id: session.id, agent: agent.name };
+      }
+      // A new session gets the notes before its first message. When that
+      // fails the message is not asked, and the next one tries again.
+      if (withoutNotes === session.id) {
+        const notes = (await options.notes?.()) ?? "";
+        if (notes.trim() !== "") {
+          await conversations.addNotes(session.id, notes.trim());
+        }
+        withoutNotes = null;
       }
       // Nothing is asked in a session the app could not find again.
       if (kept?.id !== session.id || kept.agent !== session.agent) {
@@ -387,6 +404,7 @@ export function ChatScreen({
   saver,
   earlier,
   underWay,
+  notes,
 }: {
   conversations: Conversations;
   agents: readonly ChatAgent[];
@@ -398,6 +416,8 @@ export function ChatScreen({
   earlier?: Earlier;
   /** Told when a reply is under way and when it is over. */
   underWay?: (yes: boolean) => void;
+  /** Reads the project's notes as they are now, for a new session. */
+  notes?: () => Promise<string>;
 }) {
   const [turns, setTurns] = useState<Turn[]>(earlier?.turns ?? []);
   const [draft, setDraft] = useState("");
@@ -410,8 +430,9 @@ export function ChatScreen({
         saver,
         earlier,
         underWay,
+        notes,
       }),
-    [conversations, agents, folder, saver, earlier, underWay],
+    [conversations, agents, folder, saver, earlier, underWay, notes],
   );
 
   const send = () => {

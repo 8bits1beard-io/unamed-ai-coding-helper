@@ -12,6 +12,7 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.3-03: the project sidebar. The app lists the projects beside the chat, with a way to add one and to open one. Each project has its own conversation, which runs in that project's folder, and the backend refuses a session in any other folder (D54).
 - T0.3-04: saving as you go. Every message is saved to the app's database when it is sent, before the engine is asked, and its reply is saved as it arrives and when it ends. Each project has its own conversation, engine session and token total, shown again when the project is opened (D55).
 - T0.3-05: pick up where you left off. When the app starts it shows the project that was open, its conversation and the agent that answered last. A reply cut short by the app closing is marked as interrupted. The next message carries on in the same engine session, or in a new one, with a note, when the engine no longer has it (D56).
+- T0.3-06: project notes. Each project has a short text of goals, decisions and where work stopped. It is written on a plain screen, saved as it changes, and given to every new session in the project before its first message (D57).
 
 ## v0.2.0 (stage 0.2 Engine, 2026-12-23)
 

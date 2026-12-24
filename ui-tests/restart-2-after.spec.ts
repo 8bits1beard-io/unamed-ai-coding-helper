@@ -9,8 +9,11 @@
 
 import {
   ASKED_BEFORE_THE_RESTART,
+  NOTES_WRITTEN,
+  notesSettled,
   readChosenAgent,
   readLastTurn,
+  readNotes,
   readQuestions,
   readSidebar,
   sendMessage,
@@ -38,6 +41,10 @@ describe("after the app is started again", () => {
     expect(before?.done).toBe(true);
     expect(before?.alerts).toEqual([]);
     expect(before?.reply).not.toBe("");
+
+    // Its notes, written before the restart, are still there.
+    await notesSettled();
+    expect((await readNotes())?.text).toBe(NOTES_WRITTEN);
 
     // The agent that answered last is the one chosen.
     expect(await readChosenAgent()).toBe("second");

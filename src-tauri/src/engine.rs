@@ -633,7 +633,8 @@ fn is_used_by_the_app(method: &str, name: &str) -> bool {
                 && !(action.is_empty() && rest.contains('/'))
                 && matches!(
                     (method, action),
-                    ("POST", "prompt" | "interrupt" | "agent") | ("GET", "message" | "")
+                    ("POST", "prompt" | "interrupt" | "agent" | "synthetic")
+                        | ("GET", "message" | "")
                 )
         }
     }
@@ -1231,6 +1232,8 @@ mod tests {
             ("POST", "/api/session/ses_1/prompt"),
             ("POST", "/api/session/ses_1/interrupt"),
             ("POST", "/api/session/ses_1/agent"),
+            // Project notes are put into a new session with this.
+            ("POST", "/api/session/ses_1/synthetic"),
             ("GET", "/api/session/ses_1/message"),
             ("GET", "/api/session/ses_1/message?limit=5"),
             // The session itself, for its total cost and tokens.
