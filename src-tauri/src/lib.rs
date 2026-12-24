@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 pub mod engine;
+pub mod notes;
 pub mod projects;
 pub mod relay;
 pub mod store;
@@ -278,6 +279,22 @@ fn session_remember(
     })
 }
 
+/// A project's notes. A project without notes has the empty text.
+#[tauri::command]
+fn notes_load(project: i64, store: tauri::State<'_, SharedStore>) -> Result<String, String> {
+    with_store(&store, |store| store.notes(project))
+}
+
+/// Saves a project's notes as they are now.
+#[tauri::command]
+fn notes_save(
+    project: i64,
+    notes: String,
+    store: tauri::State<'_, SharedStore>,
+) -> Result<(), String> {
+    with_store(&store, |store| store.set_notes(project, &notes))
+}
+
 /// Tells the interface whether the app can save anything.
 #[tauri::command]
 fn storage_problem(store: tauri::State<'_, SharedStore>) -> Option<String> {
@@ -397,6 +414,8 @@ pub fn run() {
             turn_begin,
             turn_save,
             session_remember,
+            notes_load,
+            notes_save,
             engine_agents,
             engine_open,
             engine_read,

@@ -81,6 +81,11 @@ export type Conversations = {
    * could not be asked, which is not the same as not having it.
    */
   hasSession(sessionID: string): Promise<boolean>;
+  /**
+   * Puts the project's notes into the session, so that the next request
+   * to the model carries them. No model is asked by this.
+   */
+  addNotes(sessionID: string, notes: string): Promise<void>;
   /** Hands the session to another agent, from the next prompt on. */
   switchAgent(sessionID: string, agent: string): Promise<void>;
   /**
@@ -131,6 +136,10 @@ class Attempts {
   }
 }
 
+/** What the model reads above the project's notes. */
+export const NOTES_HEADING =
+  "Project notes. The user wrote these for every new session in this project: its goals, what was decided, and where work stopped.";
+
 export function connectToEngine(connection: EngineConnection): Conversations {
   const client = OpenCode.make({
     baseUrl: connection.baseUrl,
@@ -166,6 +175,15 @@ export function connectToEngine(connection: EngineConnection): Conversations {
       }
       throw error;
     }
+  }
+
+  async function addNotes(sessionID: string, notes: string): Promise<void> {
+    await client.session.synthetic({
+      sessionID,
+      text: `${NOTES_HEADING}\n\n${notes}`,
+      description: "Project notes",
+      resume: false,
+    });
   }
 
   async function switchAgent(sessionID: string, agent: string): Promise<void> {
@@ -234,7 +252,14 @@ export function connectToEngine(connection: EngineConnection): Conversations {
     }
   }
 
-  return { startSession, startAgentSession, hasSession, switchAgent, ask };
+  return {
+    startSession,
+    startAgentSession,
+    hasSession,
+    addNotes,
+    switchAgent,
+    ask,
+  };
 }
 
 /**

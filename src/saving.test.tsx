@@ -49,6 +49,7 @@ function world(
   let refuseBegin: string | null = null;
   let refuseSave: string | null = null;
   let refuseSession: string | null = null;
+  let refuseNotes: string | null = null;
   let engineHas = true;
 
   const conversations: Conversations = {
@@ -60,6 +61,12 @@ function world(
     hasSession: (sessionID) => {
       log.push(`engine: has ${sessionID}`);
       return Promise.resolve(engineHas);
+    },
+    addNotes: (sessionID, notes) => {
+      log.push(`engine: notes ${sessionID} ${notes}`);
+      return refuseNotes === null
+        ? Promise.resolve()
+        : Promise.reject(new Error(refuseNotes));
     },
     switchAgent: (sessionID, agent) => {
       log.push(`engine: switch ${sessionID} ${agent}`);
@@ -110,6 +117,9 @@ function world(
     },
     refuseSession: (reason: string | null) => {
       refuseSession = reason;
+    },
+    refuseNotes: (reason: string | null) => {
+      refuseNotes = reason;
     },
     engineLostItsSessions: () => {
       engineHas = false;
@@ -715,4 +725,77 @@ test("the agent offered first is the one that answered last, when it still exist
   expect(agentToStart(agents, { turns: [], session: null })).toBe("first");
   expect(agentToStart(agents, undefined)).toBe("first");
   expect(agentToStart([], undefined)).toBe("");
+});
+
+test("a new session is given the project's notes once, before its first message", async () => {
+  const { conversations, saver, log } = world();
+  let notes = "  Goal: ship it.\n";
+  const chat = createChat(conversations, agents, () => {}, {
+    saver,
+    notes: () => Promise.resolve(notes),
+  });
+
+  await chat.send("One.", "first");
+  notes = "Changed since.";
+  await chat.send("Two.", "second");
+
+  expect(log.filter((line) => line.startsWith("engine:"))).toEqual([
+    "engine: start first",
+    "engine: notes ses_new Goal: ship it.",
+    "engine: ask ses_new One.",
+    "engine: switch ses_new second",
+    "engine: ask ses_new Two.",
+  ]);
+});
+
+test("a project with no notes sends none, and a kept session is not given them again", async () => {
+  const blank = world();
+  await createChat(blank.conversations, agents, () => {}, {
+    notes: () => Promise.resolve(" \n "),
+  }).send("One.", "first");
+  expect(blank.log.filter((line) => line.includes("notes"))).toEqual([]);
+
+  const carried = world();
+  await createChat(carried.conversations, agents, () => {}, {
+    notes: () => Promise.resolve("Goal: ship it."),
+    earlier: kept("first"),
+  }).send("One.", "first");
+  expect(carried.log.filter((line) => line.includes("notes"))).toEqual([]);
+});
+
+test("a session opened because the engine lost the old one is given the notes", async () => {
+  const { conversations, log, engineLostItsSessions } = world();
+  engineLostItsSessions();
+  await createChat(conversations, agents, () => {}, {
+    notes: () => Promise.resolve("Goal: ship it."),
+    earlier: kept("first"),
+  }).send("One.", "first");
+
+  expect(log.filter((line) => line.startsWith("engine:"))).toEqual([
+    "engine: has ses_kept",
+    "engine: start first",
+    "engine: notes ses_new Goal: ship it.",
+    "engine: ask ses_new One.",
+  ]);
+});
+
+test("when the notes cannot be given, the message is not asked, and the next one gives them first", async () => {
+  const { conversations, log, refuseNotes } = world();
+  const views: Turn[][] = [];
+  const chat = createChat(conversations, agents, (turns) => views.push(turns), {
+    notes: () => Promise.resolve("Goal: ship it."),
+  });
+
+  refuseNotes("The engine refused.");
+  await chat.send("One.", "first");
+  expect(log.filter((line) => line.startsWith("engine: ask"))).toEqual([]);
+  expect(views.at(-1)?.at(-1)?.error).toContain("The engine refused.");
+
+  refuseNotes(null);
+  await chat.send("Two.", "first");
+  expect(log.filter((line) => line.startsWith("engine:")).slice(-2)).toEqual([
+    "engine: notes ses_new Goal: ship it.",
+    "engine: ask ses_new Two.",
+  ]);
+  expect(log.filter((line) => line === "engine: start first")).toHaveLength(1);
 });

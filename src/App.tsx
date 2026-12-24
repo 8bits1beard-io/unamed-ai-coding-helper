@@ -27,13 +27,21 @@ import { inFlight, loadWhenSettled, saverFor } from "./saving";
 
 /** The replies this window is working on, by project. */
 const FLIGHTS = inFlight();
+import { Notes, notesByProject, type NotesView } from "./notes";
 import { readStorage, type Storage, StorageNotice } from "./storage";
 
 /**
  * The chat screen of one project, once the engine runs and its agents are
  * known. Its session runs in the project's folder.
  */
-function Chat({ project }: { project: Project }) {
+function Chat({
+  project,
+  notes,
+}: {
+  project: Project;
+  /** Reads the project's notes as they are now, for a new session. */
+  notes: () => Promise<string>;
+}) {
   const call = useMemo(() => backendCall(), []);
   const [agents, setAgents] = useState<ChatAgent[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -132,7 +140,59 @@ function Chat({ project }: { project: Project }) {
       saver={saver}
       earlier={earlier}
       underWay={underWay}
+      notes={notes}
     />
+  );
+}
+
+const NOTES_UNREAD: NotesView = {
+  text: "",
+  loaded: false,
+  state: "saved",
+  problem: null,
+};
+
+/** The notes of the projects opened in this window (see notes.tsx). */
+let NOTES: ReturnType<typeof notesByProject> | null = null;
+
+/** The open project: its name, its notes and its conversation. */
+function OpenProject({
+  project,
+  engineRuns,
+}: {
+  project: Project;
+  engineRuns: boolean;
+}) {
+  const call = useMemo(() => backendCall(), []);
+  const [view, setView] = useState<NotesView>(NOTES_UNREAD);
+  const notes = useMemo(
+    () =>
+      call === null
+        ? null
+        : (NOTES ??= notesByProject(call)).open(project.id, setView),
+    [call, project.id],
+  );
+  const current = useMemo(
+    () => () => notes?.current() ?? Promise.resolve(""),
+    [notes],
+  );
+
+  useEffect(() => {
+    void notes?.load();
+  }, [notes]);
+
+  return (
+    <>
+      <section aria-label="Conversation" data-project={project.id}>
+        <h2>{project.name}</h2>
+        {/* A conversation belongs to its project and is not carried over. */}
+        {engineRuns ? <Chat project={project} notes={current} /> : null}
+      </section>
+      {/* The notes need the database only, so they do not wait for the engine. */}
+      {notes === null ? null : (
+        <Notes view={view} onChange={(text) => notes.change(text)} />
+      )}
+    </>
   );
 }
 
@@ -178,11 +238,7 @@ function Workspace({ engineRuns }: { engineRuns: boolean }) {
           Add a project, or open one, to start a conversation.
         </p>
       ) : (
-        <section aria-label="Conversation" data-project={open.id}>
-          <h2>{open.name}</h2>
-          {/* A conversation belongs to its project and is not carried over. */}
-          {engineRuns ? <Chat key={open.id} project={open} /> : null}
-        </section>
+        <OpenProject key={open.id} project={open} engineRuns={engineRuns} />
       )}
     </>
   );

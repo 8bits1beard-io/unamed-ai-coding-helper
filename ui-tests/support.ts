@@ -216,3 +216,43 @@ export function readChosenAgent(): Promise<string | null> {
       )?.value ?? null,
   );
 }
+
+/** The notes the notes test file writes, and the restart test looks for. */
+export const NOTES_WRITTEN = "Goal: pass the UI tests. Stopped at: the notes.";
+
+/** What the notes screen of the open project shows. */
+export function readNotes(): Promise<{
+  text: string;
+  enabled: boolean;
+  state: string;
+  alerts: string[];
+} | null> {
+  return browser.execute(() => {
+    const section = document.querySelector(
+      'section[aria-label="Project notes"]',
+    );
+    const box = section?.querySelector<HTMLTextAreaElement>("textarea");
+    if (!section || !box) {
+      return null;
+    }
+    return {
+      text: box.value,
+      enabled: !box.disabled,
+      state: section.getAttribute("data-state") ?? "",
+      alerts: [...section.querySelectorAll('[role="alert"]')].map(
+        (alert) => alert.textContent ?? "",
+      ),
+    };
+  });
+}
+
+/** Waits until the open project's notes have been read and are saved. */
+export async function notesSettled(): Promise<void> {
+  await browser.waitUntil(
+    async () => {
+      const notes = await readNotes();
+      return notes !== null && notes.enabled && notes.state === "saved";
+    },
+    { timeout: 30_000, timeoutMsg: "the notes were never read or saved" },
+  );
+}

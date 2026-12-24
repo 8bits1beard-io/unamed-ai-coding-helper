@@ -27,7 +27,7 @@ const APPLICATION_ID: i64 = 0x4143_4831;
 type Step = &'static str;
 
 /// Every step so far. The layout's version is how many have been taken.
-const STEPS: &[Step] = &[
+pub(crate) const STEPS: &[Step] = &[
     // 1: small things the app remembers between runs, by name.
     "CREATE TABLE remembered (
         name TEXT PRIMARY KEY NOT NULL,
@@ -65,6 +65,9 @@ const STEPS: &[Step] = &[
         session TEXT NOT NULL,
         agent TEXT NOT NULL
     ) STRICT;",
+    // 4: each project's notes: its goals, what was decided, and where
+    // work stopped. A project without notes has the empty text.
+    "ALTER TABLE projects ADD COLUMN notes TEXT NOT NULL DEFAULT '';",
 ];
 
 /// The app's database, open.
@@ -88,7 +91,7 @@ impl Store {
         Self::open_with(file, STEPS)
     }
 
-    fn open_with(file: &Path, steps: &[Step]) -> Result<Self, String> {
+    pub(crate) fn open_with(file: &Path, steps: &[Step]) -> Result<Self, String> {
         if let Some(folder) = file.parent() {
             std::fs::create_dir_all(folder).map_err(|error| {
                 format!(

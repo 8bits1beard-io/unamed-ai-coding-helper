@@ -21,7 +21,8 @@ describe("the chat screen", () => {
     await withAnOpenProject();
 
     // The screen appears once the engine runs.
-    const message = $("textarea");
+    // The place to type a message; the project's notes have a box too.
+    const message = $('section[aria-label="Conversation"] textarea');
     await message.waitForExist({ timeout: 120_000 });
 
     // Both agents are offered, each on its own model.

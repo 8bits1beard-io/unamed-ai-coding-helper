@@ -9,16 +9,28 @@
 
 import {
   ASKED_BEFORE_THE_RESTART,
+  NOTES_WRITTEN,
+  notesSettled,
+  readNotes,
   readLastTurn,
   sendMessage,
-  withAnOpenProject,
+  openProject,
+  sidebarReady,
 } from "./support.ts";
 
 describe("before the app is started again", () => {
   it("a message is sent to the second agent and answered", async function () {
     this.timeout(300_000);
 
-    await withAnOpenProject();
+    // The first project, whose notes notes.spec.ts wrote. Other test
+    // files may have opened another since, so it is opened here.
+    const first = (await sidebarReady()).projects[0];
+    if (first === undefined) {
+      throw new Error("a project was expected");
+    }
+    await openProject(first.id);
+    await notesSettled();
+    expect((await readNotes())?.text).toBe(NOTES_WRITTEN);
     await $('section[aria-label="Conversation"] textarea').waitForExist({
       timeout: 120_000,
     });

@@ -80,7 +80,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - After a restart, the next message is answered with the earlier conversation still known to the model (the stand-in receives the earlier messages).
   - UI test, in the GitHub runs: send a message, restart the app, see the message and its reply.
 - Checks: the tests pass on both systems.
-- Status: done in its pull request (D56)
+- Status: done, pull request 33 (D56). Codex had three findings over four reviews, all right and all fixed.
 
 ### T0.3-06 Project notes
 
@@ -91,7 +91,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - Notes changed on the screen are in the database, and are still there after a restart.
   - A project with no notes sends none, and one project's notes never reach another project's session.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: done in its pull request (D57)
 
 ### T0.3-07 End of the stage
 
