@@ -69,11 +69,18 @@ export function createServers(
   {
     restarted = () => {},
     busy = () => false,
+    changing = () => {},
   }: {
     /** Called when a choice made the backend start the engine again. */
     restarted?: () => void;
     /** Whether a reply is arriving somewhere in this window. */
     busy?: () => boolean;
+    /**
+     * Told when a change that starts the engine again begins (true) and
+     * when it is over. No reply may begin in between: the backend may be
+     * a while checking the change, and then stops the engine.
+     */
+    changing?: (yes: boolean) => void;
   } = {},
 ): {
   /** Reads the agents and the model chosen for each. */
@@ -152,6 +159,7 @@ export function createServers(
         });
         return;
       }
+      changing(true);
       set({ choosing: true });
       try {
         await call("agent_model_choose", {
@@ -164,6 +172,8 @@ export function createServers(
         set({ choosing: false, problem: null });
       } catch (problem) {
         set({ choosing: false, problem: words(problem) });
+      } finally {
+        changing(false);
       }
     },
     async load() {

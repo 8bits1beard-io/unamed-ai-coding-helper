@@ -51,10 +51,13 @@ import { readStorage, type Storage, StorageNotice } from "./storage";
 function Chat({
   project,
   notes,
+  paused,
 }: {
   project: Project;
   /** Reads the project's notes as they are now, for a new session. */
   notes: () => Promise<string>;
+  /** Whether sending waits while a model is being changed. */
+  paused: boolean;
 }) {
   const call = useMemo(() => backendCall(), []);
   const [agents, setAgents] = useState<ChatAgent[] | null>(null);
@@ -155,6 +158,7 @@ function Chat({
       earlier={earlier}
       underWay={underWay}
       notes={notes}
+      paused={paused}
     />
   );
 }
@@ -173,9 +177,12 @@ let NOTES: ReturnType<typeof notesByProject> | null = null;
 function OpenProject({
   project,
   engineRuns,
+  paused,
 }: {
   project: Project;
   engineRuns: boolean;
+  /** Whether sending waits while a model is being changed. */
+  paused: boolean;
 }) {
   const call = useMemo(() => backendCall(), []);
   const [view, setView] = useState<NotesView>(NOTES_UNREAD);
@@ -200,7 +207,9 @@ function OpenProject({
       <section aria-label="Conversation" data-project={project.id}>
         <h2>{project.name}</h2>
         {/* A conversation belongs to its project and is not carried over. */}
-        {engineRuns ? <Chat project={project} notes={current} /> : null}
+        {engineRuns ? (
+          <Chat project={project} notes={current} paused={paused} />
+        ) : null}
       </section>
       {/* The notes need the database only, so they do not wait for the engine. */}
       {notes === null ? null : (
@@ -223,7 +232,14 @@ const NO_PROJECTS: ProjectsView = {
  * database and the chat needs the engine, so each appears when its own
  * part of the app is ready.
  */
-function Workspace({ engineRuns }: { engineRuns: boolean }) {
+function Workspace({
+  engineRuns,
+  paused,
+}: {
+  engineRuns: boolean;
+  /** Whether sending waits while a model is being changed. */
+  paused: boolean;
+}) {
   const call = useMemo(() => backendCall(), []);
   const [view, setView] = useState<ProjectsView>(NO_PROJECTS);
   const projects = useMemo(
@@ -252,7 +268,12 @@ function Workspace({ engineRuns }: { engineRuns: boolean }) {
           Add a project, or open one, to start a conversation.
         </p>
       ) : (
-        <OpenProject key={open.id} project={open} engineRuns={engineRuns} />
+        <OpenProject
+          key={open.id}
+          project={open}
+          engineRuns={engineRuns}
+          paused={paused}
+        />
       )}
     </>
   );
@@ -277,11 +298,14 @@ function Local({
   storageReady,
   starts,
   onEngineRestart,
+  onChanging,
 }: {
   storageReady: boolean;
   /** How often the engine was started again, here or elsewhere. */
   starts: number;
   onEngineRestart: () => void;
+  /** Told while a change that starts the engine again is being made. */
+  onChanging: (yes: boolean) => void;
 }) {
   const call = useMemo(() => backendCall(), []);
   const [view, setView] = useState<ServersView>(NO_SERVERS);
@@ -293,8 +317,9 @@ function Local({
             restarted: onEngineRestart,
             // Starting the engine again would cut a reply short.
             busy: () => FLIGHTS.any(),
+            changing: onChanging,
           }),
-    [call, onEngineRestart],
+    [call, onEngineRestart, onChanging],
   );
 
   useEffect(() => {
@@ -332,10 +357,13 @@ function Keyed({
   storageReady,
   starts,
   onEngineRestart,
+  onChanging,
 }: {
   storageReady: boolean;
   starts: number;
   onEngineRestart: () => void;
+  /** Told while a change that starts the engine again is being made. */
+  onChanging: (yes: boolean) => void;
 }) {
   const call = useMemo(() => backendCall(), []);
   const [view, setView] = useState<ProvidersView>(NO_PROVIDERS);
@@ -347,8 +375,9 @@ function Keyed({
             restarted: onEngineRestart,
             // Starting the engine again would cut a reply short.
             busy: () => FLIGHTS.any(),
+            changing: onChanging,
           }),
-    [call, onEngineRestart],
+    [call, onEngineRestart, onChanging],
   );
 
   useEffect(() => {
@@ -385,11 +414,14 @@ function ChatGpt({
   engineRuns,
   starts,
   onEngineRestart,
+  onChanging,
 }: {
   storageReady: boolean;
   engineRuns: boolean;
   starts: number;
   onEngineRestart: () => void;
+  /** Told while a change that starts the engine again is being made. */
+  onChanging: (yes: boolean) => void;
 }) {
   const call = useMemo(() => backendCall(), []);
   const [view, setView] = useState<ChatGptView>(NO_CHATGPT);
@@ -401,8 +433,9 @@ function ChatGpt({
             restarted: onEngineRestart,
             // Starting the engine again would cut a reply short.
             busy: () => FLIGHTS.any(),
+            changing: onChanging,
           }),
-    [call, onEngineRestart],
+    [call, onEngineRestart, onChanging],
   );
 
   useEffect(() => {
@@ -470,6 +503,13 @@ export function App() {
     () => setStarts((count) => count + 1),
     [],
   );
+  // Counts the changes of a model that are being made now.
+  const [changes, setChanges] = useState(0);
+  const modelChanging = useCallback(
+    (yes: boolean) =>
+      setChanges((count) => Math.max(0, count + (yes ? 1 : -1))),
+    [],
+  );
 
   useEffect(() => {
     let gone = false;
@@ -505,25 +545,33 @@ export function App() {
       <EngineNotice status={engine} />
       {engine?.state === "starting" ? <p>The engine is starting.</p> : null}
       {storage?.state === "ready" ? (
-        <Workspace engineRuns={engine?.state === "running"} />
+        // While a model is being changed no reply may begin: the engine
+        // is about to be stopped. Sending waits; what is typed stays.
+        <Workspace
+          engineRuns={engine?.state === "running"}
+          paused={changes > 0}
+        />
       ) : null}
       {/* Last on the page, after everything the earlier stages put there. */}
       <Local
         storageReady={storage?.state === "ready"}
         starts={starts}
         onEngineRestart={engineRestarted}
+        onChanging={modelChanging}
       />
       <Claude />
       <Keyed
         storageReady={storage?.state === "ready"}
         starts={starts}
         onEngineRestart={engineRestarted}
+        onChanging={modelChanging}
       />
       <ChatGpt
         storageReady={storage?.state === "ready"}
         engineRuns={engine?.state === "running"}
         starts={starts}
         onEngineRestart={engineRestarted}
+        onChanging={modelChanging}
       />
     </main>
   );

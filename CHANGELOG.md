@@ -4,7 +4,7 @@ Author: Joshua Walderbach
 
 One entry per merged task, grouped by version. Versions follow section 6 of `docs/BUILD_PLAN.md`: each completed stage is tagged `v0.<stage>.0`.
 
-## Unreleased (stage 0.4 Providers and keys, will be v0.4.0)
+## v0.4.0 (stage 0.4 Providers and keys, 2026-12-24)
 
 - T0.4-00: wrote the task list for stage 0.4. No code.
 - T0.4-01: the keychain. The backend can save, find and remove a secret in the operating system's own keychain: the macOS Keychain or the Windows Credential Manager. A secret is held in a form that cannot be printed, logged or sent to the interface. Nothing uses it yet; API keys are the next task.
@@ -15,6 +15,11 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.4-02, T0.4-03 and the rest of T0.4-04: providers with a key. Paste a key for OpenAI, Anthropic, Google Gemini or OpenRouter, or add any OpenAI-compatible provider by its address and a key. Keys are kept in the system's keychain and never reach the engine: the app adds the key on the way to the provider. Each provider's models are listed live and can be chosen for an agent.
 - T0.4-06: sign in with a ChatGPT plan. The app starts the engine's own sign-in, you finish it on OpenAI's page in your browser, and OpenAI's models can then be listed and chosen for an agent. The app never sees your password, and opens no address but OpenAI's sign-in page.
 - Fixed: if another program takes the port the app chose for its engine in the moment before the engine does, the app now tries another port and does not report that the engine failed to start.
+- Fixed: a model server added or removed while the servers are being asked is no longer undone on the screen by the older answer. A name that stands for several addresses, such as `localhost`, is tried at each.
+- Fixed: two model servers whose addresses differ only in punctuation are no longer taken for one. A model change made while the engine is still starting is refused before it is saved.
+- Fixed: if a provider repeats your key in what it sends back, the app takes the key out before it reaches the engine, the chat or the saved conversation.
+- Fixed: a message can no longer be sent while a model change is being checked, where the restart would have cut its reply short.
+- T0.4-09: end of the stage. The stage summary, and the app's version set to 0.4.0. Installers are now built for version tags only.
 
 ## v0.3.0 (stage 0.3 Projects and storage, 2026-12-24)
 

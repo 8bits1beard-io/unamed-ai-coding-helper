@@ -50,7 +50,10 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(600);
 
 /// Headers that belong to one connection and are not passed on, in either
 /// direction. The lengths are worked out again on each side.
-const NOT_PASSED_ON: [&str; 11] = [
+const NOT_PASSED_ON: [&str; 12] = [
+    // Not asked for, so that the answer comes as plain text and the key
+    // can be seen in it and taken out (see `WithoutKey`).
+    "accept-encoding",
     "connection",
     "content-length",
     "expect",
@@ -431,7 +434,7 @@ fn send_on(
     routes: &Routes,
     keys: &Keys,
     agent: &ureq::Agent,
-) -> Result<http::Response<ureq::Body>, Refused> {
+) -> Result<(http::Response<ureq::Body>, Credential), Refused> {
     let pass = pass.expose();
     let carries_the_pass =
         asked.headers.iter().any(|(_, value)| value.contains(pass)) || asked.rest.contains(pass);
@@ -446,7 +449,7 @@ fn send_on(
         .ok()
         .and_then(|routes| routes.get(&asked.provider).cloned())
         .ok_or_else(|| refused(404, "The app knows no provider at this address."))?;
-    let key = keys(&asked.provider)
+    let credential = keys(&asked.provider)
         .map_err(|problem| (500, problem))?
         .ok_or_else(|| {
             refused(
@@ -454,7 +457,7 @@ fn send_on(
                 "No key is saved for this provider. Save one on the Providers screen.",
             )
         })?;
-    let key = key.expose();
+    let key = credential.expose();
     // No part of an error may say the key. The address can hold it, where
     // a provider takes its key after a question mark.
     let without_key = |text: String| text.replace(key, "(the key)");
@@ -483,13 +486,80 @@ fn send_on(
             without_key(format!("The provider did not answer: {error}.")),
         )
     };
-    if asked.body.is_empty() {
+    let answer = if asked.body.is_empty() {
         let request = request.body(()).map_err(could_not_be_sent)?;
-        agent.run(request).map_err(did_not_answer)
+        agent.run(request).map_err(did_not_answer)?
     } else {
         let request = request.body(asked.body).map_err(could_not_be_sent)?;
-        agent.run(request).map_err(did_not_answer)
+        agent.run(request).map_err(did_not_answer)?
+    };
+    // The key goes along, so that it can be taken out of the answer.
+    Ok((answer, credential))
+}
+
+/// What stands where the key was, in anything a provider sends back.
+const IN_PLACE_OF_THE_KEY: &[u8] = b"(the key)";
+
+/// Takes the key out of a provider's answer as it passes. A provider may
+/// repeat the key it was sent, in an error for example, and the engine
+/// shows and keeps what a provider says. The answer arrives in pieces and
+/// the key may lie across two of them, so the end of each piece is held
+/// back for as long as it could be the beginning of the key.
+struct WithoutKey<'a> {
+    key: &'a [u8],
+    held: Vec<u8>,
+}
+
+impl<'a> WithoutKey<'a> {
+    fn new(key: &'a str) -> Self {
+        Self {
+            key: key.as_bytes(),
+            held: Vec::new(),
+        }
     }
+
+    /// Takes the next piece and returns what can be passed on now.
+    fn pass(&mut self, piece: &[u8]) -> Vec<u8> {
+        if self.key.is_empty() {
+            return piece.to_vec();
+        }
+        self.held.extend_from_slice(piece);
+        let mut out = Vec::with_capacity(self.held.len());
+        let mut from = 0;
+        while let Some(at) = find(&self.held[from..], self.key) {
+            out.extend_from_slice(&self.held[from..from + at]);
+            out.extend_from_slice(IN_PLACE_OF_THE_KEY);
+            from += at + self.key.len();
+        }
+        // The longest end of what is left that the key could begin with.
+        let rest = &self.held[from..];
+        let most = rest.len().min(self.key.len() - 1);
+        let keep = (1..=most)
+            .rev()
+            .find(|&length| rest.ends_with(&self.key[..length]))
+            .unwrap_or(0);
+        out.extend_from_slice(&rest[..rest.len() - keep]);
+        self.held = rest[rest.len() - keep..].to_vec();
+        out
+    }
+
+    /// A whole text at once, with the key taken out.
+    fn whole(mut self, text: &[u8]) -> Vec<u8> {
+        let mut out = self.pass(text);
+        out.extend_from_slice(&self.end());
+        out
+    }
+
+    /// The answer has ended: what was held back was not the key.
+    fn end(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.held)
+    }
+}
+
+/// Where `needle` first is in `hay`.
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len())
+        .position(|window| window == needle)
 }
 
 /// Tells the engine why its request went no further, the way providers
@@ -506,8 +576,9 @@ fn write_refusal(mut stream: &TcpStream, (status, message): Refused) {
 }
 
 /// Passes the provider's answer back to the engine, each piece as it
-/// arrives, so that a reply shows while it is being written.
-fn write_answer(mut stream: &TcpStream, answer: http::Response<ureq::Body>) {
+/// arrives, so that a reply shows while it is being written. The key is
+/// taken out of it wherever the provider repeats it.
+fn write_answer(mut stream: &TcpStream, answer: http::Response<ureq::Body>, key: &str) {
     let (parts, body) = answer.into_parts();
     let mut head = format!(
         "HTTP/1.1 {} {}\r\n",
@@ -521,7 +592,7 @@ fn write_answer(mut stream: &TcpStream, answer: http::Response<ureq::Body>) {
         }
         head.extend_from_slice(name.as_str().as_bytes());
         head.extend_from_slice(b": ");
-        head.extend_from_slice(value.as_bytes());
+        head.extend_from_slice(&WithoutKey::new(key).whole(value.as_bytes()));
         head.extend_from_slice(b"\r\n");
     }
     // The end of the connection is the end of the answer.
@@ -531,16 +602,20 @@ fn write_answer(mut stream: &TcpStream, answer: http::Response<ureq::Body>) {
     }
     let mut reader = body.into_reader();
     let mut piece = [0u8; 8192];
+    let mut without = WithoutKey::new(key);
     loop {
         match reader.read(&mut piece) {
             Ok(0) | Err(_) => break,
             Ok(read) => {
-                if stream.write_all(&piece[..read]).is_err() || stream.flush().is_err() {
-                    break;
+                let clean = without.pass(&piece[..read]);
+                if stream.write_all(&clean).is_err() || stream.flush().is_err() {
+                    return;
                 }
             }
         }
     }
+    let _ = stream.write_all(&without.end());
+    let _ = stream.flush();
 }
 
 /// One connection from the engine: one request and its answer.
@@ -549,7 +624,7 @@ fn serve(stream: TcpStream, pass: &Credential, routes: &Routes, keys: &Keys, age
     let _ = stream.set_write_timeout(Some(ENGINE_LIMIT));
     let _ = stream.set_nodelay(true);
     match read_request(&stream).and_then(|asked| send_on(asked, pass, routes, keys, agent)) {
-        Ok(answer) => write_answer(&stream, answer),
+        Ok((answer, key)) => write_answer(&stream, answer, key.expose()),
         Err(refusal) => write_refusal(&stream, refusal),
     }
     let _ = stream.shutdown(Shutdown::Both);
@@ -840,6 +915,105 @@ mod tests {
 
         assert!(answer.starts_with("HTTP/1.1 401 "), "{answer}");
         assert!(answer.contains("Incorrect API key provided."), "{answer}");
+    }
+
+    #[test]
+    fn a_provider_that_repeats_the_key_does_not_get_it_back_to_the_engine() {
+        // The pretend provider says the key it was sent in its error, in
+        // the body and in a header, as some do.
+        let (upstream, _told) = provider(|seen, stream| {
+            let sent = seen
+                .header("authorization")
+                .unwrap_or_default()
+                .trim_start_matches("Bearer ")
+                .to_owned();
+            let body = format!(
+                r#"{{"error":{{"message":"Incorrect API key provided: {sent}. Was it {sent}?"}}}}"#
+            );
+            let _ = stream.write_all(
+                format!(
+                    "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\n\
+                     X-Key-Seen: {sent}\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        });
+        let outbound = Outbound::start(keys_of(&[("standin", KEY)])).expect("listening");
+        outbound.set_routes([("standin".to_owned(), upstream)]);
+
+        let answer = post(
+            &outbound,
+            "/standin/chat/completions",
+            outbound.pass(),
+            "{}",
+        );
+
+        assert!(answer.starts_with("HTTP/1.1 401 "), "{answer}");
+        assert!(!answer.contains(KEY), "{answer}");
+        // The provider's own words are kept, with the key's place marked.
+        assert!(
+            answer.contains("Incorrect API key provided: (the key). Was it (the key)?"),
+            "{answer}"
+        );
+        assert!(
+            answer.to_lowercase().contains("x-key-seen: (the key)"),
+            "{answer}"
+        );
+    }
+
+    #[test]
+    fn a_key_that_arrives_in_two_pieces_of_a_streamed_answer_is_still_taken_out() {
+        let (upstream, _told) = provider(|_, stream| {
+            let (first, second) = KEY.split_at(KEY.len() / 2);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n");
+            let _ = stream.write_all(format!("data: before {first}").as_bytes());
+            let _ = stream.flush();
+            thread::sleep(Duration::from_millis(200));
+            let _ = stream.write_all(format!("{second} after\n\n").as_bytes());
+            let _ = stream.flush();
+        });
+        let outbound = Outbound::start(keys_of(&[("standin", KEY)])).expect("listening");
+        outbound.set_routes([("standin".to_owned(), upstream)]);
+
+        let answer = post(
+            &outbound,
+            "/standin/chat/completions",
+            outbound.pass(),
+            "{}",
+        );
+
+        assert!(!answer.contains(KEY), "{answer}");
+        assert!(
+            answer.ends_with("data: before (the key) after\n\n"),
+            "{answer}"
+        );
+    }
+
+    #[test]
+    fn the_key_is_taken_out_however_the_answer_is_cut_into_pieces() {
+        let text = format!(
+            "a{KEY}b{KEY}{KEY}c sk-stand-in-012 almost {}",
+            &KEY[..KEY.len() - 1]
+        );
+        let expected = format!(
+            "a(the key)b(the key)(the key)c sk-stand-in-012 almost {}",
+            &KEY[..KEY.len() - 1]
+        );
+        for size in 1..=text.len() {
+            let mut without = WithoutKey::new(KEY);
+            let mut out = Vec::new();
+            for piece in text.as_bytes().chunks(size) {
+                out.extend(without.pass(piece));
+                // Nothing passed on so far holds the key.
+                assert!(find(&out, KEY.as_bytes()).is_none());
+            }
+            out.extend(without.end());
+            assert_eq!(String::from_utf8_lossy(&out), expected, "pieces of {size}");
+        }
+        // What is not the key is passed on at once, not held back.
+        let mut without = WithoutKey::new(KEY);
+        assert_eq!(without.pass(b"data: hello\n\n"), b"data: hello\n\n");
     }
 
     #[test]

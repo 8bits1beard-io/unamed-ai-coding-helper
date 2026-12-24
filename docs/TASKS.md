@@ -27,7 +27,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Serves: build plan section 4 and section 7.
 - Work: this list, through the normal cycle. No code.
 - Checks: the GitHub jobs pass and a Codex review arrives.
-- Status: done in its pull request (D58)
+- Status: done, pull request 36 (D58). The same pull request made the installers run on version tags only (D70).
 
 ### T0.4-01 The keychain
 
@@ -39,7 +39,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - On the GitHub runners of both systems, against the real keychain of each.
   - No command gives the interface a secret back, and no error message contains one.
 - Checks: the tests pass on both systems.
-- Status: done in its pull request (D59). The tests against the real keychain run on GitHub only, by `npm run test:keychain`.
+- Status: done, pull request 37 (D59). The tests against the real keychain passed on Windows and on macOS in the GitHub runs.
 
 ### T0.4-02 API keys
 
@@ -51,7 +51,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - The key is not in the engine's settings file, in the interface's memory after the save, or in any message the backend returns.
   - UI test, in the GitHub runs: paste a key for the stand-in provider and get a reply.
 - Checks: the tests pass on both systems.
-- Status: open again. Joshua chose on 2026-12-24: the key never enters the engine; the app adds it on the way to the provider (D60, option 1). The trial with the key in the engine's environment stays as a record and is not used by the app. Built (D67, D68): the listener, the keychain, the screen. The UI test has not run yet; it runs in the GitHub runs only.
+- Status: done, pull request 39 (D60, D67, D68). The key never enters the engine. Codex's finding, that a provider repeating the key got it back to the engine, is fixed in pull request 40. No real key was tried at the four well-known providers; that is Joshua's hand check.
 
 ### T0.4-03 Other providers
 
@@ -62,7 +62,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - The endpoint is still there after a restart, and its key is in no file.
   - An address that is not `http` or `https`, or has a name and password inside it, is refused.
 - Checks: the tests pass on both systems.
-- Status: built with T0.4-02 (D68). The UI test has not run yet.
+- Status: done, pull request 39 (D68).
 
 ### T0.4-04 The live model list
 
@@ -73,7 +73,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - No model name is written in the app's code or settings outside tests (a source check).
   - A provider that is down gives an error for itself and does not empty the list of another.
 - Checks: the tests pass on both systems.
-- Status: the local half is done in its pull request (D63): a model listed by Ollama or LM Studio can be chosen for an agent. The half for providers with a key is built with T0.4-02 (D68); its UI test has not run yet. Still open: the two fixed model names in the code, which are what an agent uses until the user chooses; they go when agents are the user's own (stage 0.5), and are listed for Joshua.
+- Status: done, pull requests 38 (local servers, D63) and 39 (providers with a key, D68). The two fixed model names stay as what an agent uses until one is chosen (Joshua, 2026-12-24).
 
 ### T0.4-05 Local models
 
@@ -85,7 +85,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - With neither running, the screen says so plainly and nothing fails.
   - The app asks only this machine unless the user entered an address.
 - Checks: the tests pass on both systems.
-- Status: done in its pull request (D61), once its UI tests have passed on GitHub. Choosing a listed model for an agent is T0.4-04.
+- Status: done, pull request 37 (D61). Codex's two findings are fixed in pull request 38.
 
 ### T0.4-06 ChatGPT plan sign-in
 
@@ -96,7 +96,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - A sign-in that is cancelled or fails leaves the app as it was and says why.
   - Nothing the sign-in gives is returned to the interface or written to a log.
 - Checks: the tests pass on both systems. Joshua's own sign-in with his plan is a hand check and holds up nothing (standing rule 4).
-- Status: built (D64 for the list, D69 for the sign-in). The engine's own sign-in is started from the Providers part of the page, the user finishes it in their browser, and OpenAI's models can then be listed and chosen. Tested with a pretend engine, and with the real engine as far as an address at OpenAI and a cancel. A real sign-in from start to finish is Joshua's hand check; nobody else may do it. The UI test has not run yet.
+- Status: done, pull requests 38 (the catalogue, D64) and 39 (the sign-in, D69). A real sign-in from start to finish is Joshua's hand check; nobody else may do it.
 
 ### T0.4-07 Claude plan
 
@@ -107,14 +107,14 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - The app has no field for a Claude password or key under this feature (a source check).
 - Waits on Joshua: spec question Q3. Anthropic's current terms must allow driving a user's own installed Claude Code from a third-party app. The part that only detects Claude Code and explains how to get it is built without waiting. The part that uses it is not built until he answers.
 - Checks: the tests pass on both systems.
-- Status: the first half is done in its pull request (D62): the app finds Claude Code and explains how to get it, with no login form. The second half, using it, waits on Joshua (Q3).
+- Status: the first half is done, pull request 37 (D62): the app finds Claude Code and explains how to get it, with no login form. The second half, using it, waits on Joshua (Q3) and is carried over; the stage tag does not wait for it (Joshua, 2026-12-24).
 
 ### T0.4-08 Real dollar figures with a per-token key
 
 - Serves: spec question Q4; moved here from stage 0.2 (T0.2-09, D38).
 - Work: with Joshua present, one short session on a real model, using a per-token key that he pastes on the Providers screen. Compare the cost the engine reports with the provider's published prices for the tokens used, and record the figures and the answer to Q4 in `docs/DECISIONS.md`. Run once, by hand, not in `npm run check` or the GitHub runs.
 - Waits on Joshua: a per-token key, which costs money. The stage tag does not wait for it, as the tag of stage 0.2 did not.
-- Status: open
+- Status: waiting on Joshua for a per-token key. Carried over; it blocks nothing (Joshua, 2026-12-24).
 
 ### T0.4-09 End of the stage
 
@@ -123,7 +123,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Checks:
   - Every task above is done, or is recorded as waiting on Joshua.
   - The tag's run produced both installers.
-- Status: open
+- Status: done in its pull request, 40. The summary and the version are in it; the tag `v0.4.0` is pushed once it is merged and "Checks on macOS" has passed on its last commit (D70). T0.4-07's second half and T0.4-08 are recorded as waiting on Joshua.
 
 ## Stage 0.3 Projects and storage
 

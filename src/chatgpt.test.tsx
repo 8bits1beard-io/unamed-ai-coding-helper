@@ -338,3 +338,32 @@ test("without the engine the screen says so and offers nothing to press", () => 
   expect(html).not.toContain("<button");
   expect(render(NO_CHATGPT)).toContain("Asking the engine.");
 });
+
+test("a model change says that it is under way from before the backend is asked until it is over", async () => {
+  const backend = pretend();
+  backend.alreadySignedIn();
+  backend.lists(["gpt-a"]);
+  const said: string[] = [];
+  const call = (command: string, args?: Record<string, unknown>) => {
+    said.push(command);
+    return backend.call(command, args);
+  };
+  const chatgpt = createChatGpt(call, () => {}, {
+    changing: (yes) => said.push(yes ? "CHANGING" : "CHANGED"),
+  });
+  await chatgpt.load();
+  said.length = 0;
+
+  await chatgpt.choose("first", "gpt-a");
+
+  expect(said[0]).toBe("CHANGING");
+  expect(said[1]).toBe("agent_model_choose_chatgpt");
+  expect(said.at(-1)).toBe("CHANGED");
+
+  // Signing out with a model in use starts the engine again as well.
+  said.length = 0;
+  await chatgpt.signOut();
+  expect(said[0]).toBe("CHANGING");
+  expect(said[1]).toBe("chatgpt_sign_out");
+  expect(said.at(-1)).toBe("CHANGED");
+});

@@ -405,6 +405,7 @@ export function ChatScreen({
   earlier,
   underWay,
   notes,
+  paused = false,
 }: {
   conversations: Conversations;
   agents: readonly ChatAgent[];
@@ -418,6 +419,11 @@ export function ChatScreen({
   underWay?: (yes: boolean) => void;
   /** Reads the project's notes as they are now, for a new session. */
   notes?: () => Promise<string>;
+  /**
+   * Whether sending waits: a model is being changed, and the engine is
+   * about to be started again. What is typed stays.
+   */
+  paused?: boolean;
 }) {
   const [turns, setTurns] = useState<Turn[]>(earlier?.turns ?? []);
   const [draft, setDraft] = useState("");
@@ -437,7 +443,7 @@ export function ChatScreen({
 
   const send = () => {
     const text = draft;
-    if (busy || text.trim() === "") {
+    if (busy || paused || text.trim() === "") {
       return;
     }
     setBusy(true);
@@ -472,9 +478,14 @@ export function ChatScreen({
           rows={3}
         />
       </label>
-      <button type="button" onClick={send} disabled={busy}>
+      <button type="button" onClick={send} disabled={busy || paused}>
         Send
       </button>
+      {paused ? (
+        <p data-part="sending-paused">
+          A model is being changed. You can send when that is done.
+        </p>
+      ) : null}
     </section>
   );
 }

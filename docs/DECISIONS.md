@@ -829,3 +829,11 @@ What follows from it, so that nobody is surprised:
 - An installer that does not build is found at the tag, not before. If one fails there, it is fixed and the tag is made again on the fixed commit only with Joshua's word, since moving a pushed tag is his to decide.
 - The build plan still describes one task for each pull request, the demonstrations, and installers on every pull request. Only Joshua edits it; what should change is in `docs/pending/build-plan.md`.
 - Joshua on D69: the sign-in stays in the engine's own data, and the two fixed model names stay until a model is chosen.
+
+### D70, continued: what "passed on the commit being tagged" means here (2026-12-24)
+
+- The checks run on pull requests only, on the last commit of the pull request. The tag goes on the merge commit on `main`, as every tag so far. The repository only merges a branch that already holds the newest `main`, so the files of the merge commit are exactly the files of that last commit.
+- So for a stage tag: "Checks on macOS" must have passed on the last commit of the stage's last pull request, and the tag goes on its merge commit. The agent checks that the two hold the same files before it tags. If the macOS job finds no machine, the runner rule applies (three re-runs, then Joshua).
+- **Codex's findings in this stage**: six, two on each of pull requests 37, 38 and 39, all fixed, each in the pull request after. For the tag, the findings on the stage's last pull request are read before tagging and are fixed or listed.
+- **The stage is tagged with two tasks carried over**: the second half of T0.4-07 (waits for Q3) and T0.4-08 (waits for a per-token key). Joshua said of both on 2026-12-24 that they block nothing.
+
