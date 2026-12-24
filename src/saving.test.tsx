@@ -510,14 +510,38 @@ test("the chat says when a reply is under way and when it is over, however it en
   }).send("Hello.", "first");
   expect(said).toEqual([true, false, true, false]);
 
-  // A message that was never sent was never under way.
+  // A message that could not be saved is under way while it is being
+  // saved, and over when saving it has failed.
   const unsent = world();
   unsent.refuseBegin("The disk is full.");
   await createChat(unsent.conversations, agents, () => {}, {
     saver: unsent.saver,
     underWay: (yes) => said.push(yes),
   }).send("Hello.", "first");
-  expect(said).toEqual([true, false, true, false]);
+  expect(said).toEqual([true, false, true, false, true, false]);
+});
+
+test("a message is under way from before it is saved, so a reader never finds it unattended", async () => {
+  const { conversations, saver } = world();
+  let underWay = false;
+  const seenWhileSaving: boolean[] = [];
+  const watching: Saver = {
+    ...saver,
+    begin: (turn) => {
+      seenWhileSaving.push(underWay);
+      return saver.begin(turn);
+    },
+  };
+
+  await createChat(conversations, agents, () => {}, {
+    saver: watching,
+    underWay: (yes) => {
+      underWay = yes;
+    },
+  }).send("Hello.", "first");
+
+  expect(seenWhileSaving).toEqual([true]);
+  expect(underWay).toBe(false);
 });
 
 test("replies under way are counted by project", () => {

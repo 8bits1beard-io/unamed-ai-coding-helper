@@ -177,6 +177,9 @@ export function createChat(
 
     // The message is saved before the engine is asked. One that cannot be
     // saved is not sent: what is on the screen must be in the database.
+    // Under way from before the first save: once the message is in the
+    // database, whoever reads it must find that it is being worked on.
+    options.underWay?.(true);
     let saved: number | null = null;
     if (saver !== undefined) {
       try {
@@ -190,6 +193,7 @@ export function createChat(
           error: `This message could not be saved, so it was not sent: ${words(problem)}`,
           done: true,
         });
+        options.underWay?.(false);
         return;
       }
     }
@@ -256,7 +260,6 @@ export function createChat(
       }
     };
 
-    options.underWay?.(true);
     try {
       if (session === null) {
         session = {
