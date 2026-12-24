@@ -76,6 +76,11 @@ export type Conversations = {
    * where the session runs. Returns the session's name.
    */
   startAgentSession(agent: string, folder?: string): Promise<string>;
+  /**
+   * Whether the engine still has the session. Rejects when the engine
+   * could not be asked, which is not the same as not having it.
+   */
+  hasSession(sessionID: string): Promise<boolean>;
   /** Hands the session to another agent, from the next prompt on. */
   switchAgent(sessionID: string, agent: string): Promise<void>;
   /**
@@ -150,6 +155,19 @@ export function connectToEngine(connection: EngineConnection): Conversations {
     return session.id;
   }
 
+  async function hasSession(sessionID: string): Promise<boolean> {
+    try {
+      await client.session.get({ sessionID });
+      return true;
+    } catch (error) {
+      // The engine's own name for "there is no such session".
+      if (error instanceof Error && error.name === "SessionNotFoundError") {
+        return false;
+      }
+      throw error;
+    }
+  }
+
   async function switchAgent(sessionID: string, agent: string): Promise<void> {
     await client.session.switchAgent({ sessionID, agent });
   }
@@ -216,7 +234,7 @@ export function connectToEngine(connection: EngineConnection): Conversations {
     }
   }
 
-  return { startSession, startAgentSession, switchAgent, ask };
+  return { startSession, startAgentSession, hasSession, switchAgent, ask };
 }
 
 /**

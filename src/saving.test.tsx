@@ -9,6 +9,7 @@
 import { renderToString } from "react-dom/server";
 import { expect, test } from "vitest";
 import {
+  agentToStart,
   type ChatAgent,
   createChat,
   type Saver,
@@ -48,12 +49,17 @@ function world(
   let refuseBegin: string | null = null;
   let refuseSave: string | null = null;
   let refuseSession: string | null = null;
+  let engineHas = true;
 
   const conversations: Conversations = {
     startSession: () => Promise.reject(new Error("not used by the screen")),
     startAgentSession: (agent) => {
       log.push(`engine: start ${agent}`);
       return Promise.resolve("ses_new");
+    },
+    hasSession: (sessionID) => {
+      log.push(`engine: has ${sessionID}`);
+      return Promise.resolve(engineHas);
     },
     switchAgent: (sessionID, agent) => {
       log.push(`engine: switch ${sessionID} ${agent}`);
@@ -104,6 +110,9 @@ function world(
     },
     refuseSession: (reason: string | null) => {
       refuseSession = reason;
+    },
+    engineLostItsSessions: () => {
+      engineHas = false;
     },
   };
 }
@@ -247,6 +256,7 @@ test("a conversation that was saved is shown again and carried on in its session
 
   // No new session: the kept one is handed to the other agent.
   expect(log.filter((line) => line.startsWith("engine:"))).toEqual([
+    "engine: has ses_kept",
     "engine: switch ses_kept second",
     "engine: ask ses_kept And now?",
   ]);
@@ -648,4 +658,61 @@ test("a reply that ends while the conversation is being read is read again, not 
     error: null,
     tokens: { input: 10, output: 2 },
   });
+});
+
+const kept = (agent: string) => ({
+  turns: [],
+  session: { id: "ses_kept", agent },
+});
+
+test("a saved session is looked for once, before its first use", async () => {
+  const { conversations, saver, log } = world();
+  const chat = createChat(conversations, agents, () => {}, {
+    saver,
+    earlier: kept("first"),
+  });
+
+  await chat.send("One.", "first");
+  await chat.send("Two.", "first");
+
+  expect(log.filter((line) => line.startsWith("engine:"))).toEqual([
+    "engine: has ses_kept",
+    "engine: ask ses_kept One.",
+    "engine: ask ses_kept Two.",
+  ]);
+});
+
+test("when the engine no longer has the saved session, a new one is opened, saved, and the turn says so", async () => {
+  const { conversations, saver, log, engineLostItsSessions } = world();
+  engineLostItsSessions();
+  const views: Turn[][] = [];
+  const chat = createChat(conversations, agents, (turns) => views.push(turns), {
+    saver,
+    earlier: kept("first"),
+  });
+
+  await chat.send("One.", "second");
+  await chat.send("Two.", "second");
+
+  expect(log.filter((line) => line.startsWith("engine:"))).toEqual([
+    "engine: has ses_kept",
+    "engine: start second",
+    "engine: ask ses_new One.",
+    "engine: ask ses_new Two.",
+  ]);
+  expect(log).toContain("save: session ses_new second");
+  const [one, two] = views.at(-1) ?? [];
+  expect(one).toMatchObject({ reply: "Fine.", done: true, error: null });
+  expect(one?.notes.join(" ")).toContain("new session");
+  expect(one?.notes.join(" ")).toContain("does not know");
+  // Said once, on the turn where it happened.
+  expect(two?.notes).toEqual([]);
+});
+
+test("the agent offered first is the one that answered last, when it still exists", () => {
+  expect(agentToStart(agents, kept("second"))).toBe("second");
+  expect(agentToStart(agents, kept("removed-since"))).toBe("first");
+  expect(agentToStart(agents, { turns: [], session: null })).toBe("first");
+  expect(agentToStart(agents, undefined)).toBe("first");
+  expect(agentToStart([], undefined)).toBe("");
 });

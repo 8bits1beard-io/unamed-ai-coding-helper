@@ -69,7 +69,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - A message is in the database before its reply has finished.
   - A reply that failed is saved as failed, with what had arrived marked as not a complete reply.
 - Checks: the tests pass on both systems.
-- Status: done in its pull request (D55)
+- Status: done, pull request 32 (D55). Codex had five findings over four reviews, all right and all fixed.
 
 ### T0.3-05 Pick up where you left off
 
@@ -80,7 +80,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - After a restart, the next message is answered with the earlier conversation still known to the model (the stand-in receives the earlier messages).
   - UI test, in the GitHub runs: send a message, restart the app, see the message and its reply.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: done in its pull request (D56)
 
 ### T0.3-06 Project notes
 

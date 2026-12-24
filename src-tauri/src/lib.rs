@@ -408,10 +408,21 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .map_err(|error| format!("The app has no data folder: {error}."));
+            // A reply saved as arriving was cut short when the app last
+            // ended, unless another copy of the app is running.
             let store = data
                 .clone()
                 .and_then(|folder| Store::open(&folder.join(DATABASE_FILE)));
+            let (store, running) = match &data {
+                Ok(folder) => {
+                    let (store, running) = turns::mark_if_alone(store, &folder.join(DATABASE_FILE));
+                    (store, Some(running))
+                }
+                Err(_) => (store, None),
+            };
             app.manage(SharedStore::new(Mutex::new(store)));
+            // Kept until the app ends.
+            app.manage(running);
             app.manage(DataFolder(data.unwrap_or_default()));
             app.manage(SharedChoice::default());
 

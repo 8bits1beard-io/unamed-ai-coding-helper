@@ -80,6 +80,63 @@ pub struct Conversation {
 /// shorter; this stops a fault from filling the disk.
 const MOST_TEXT: usize = 4 * 1024 * 1024;
 
+/// What a turn says when the app ended before its reply did.
+const INTERRUPTED: &str =
+    "This reply was interrupted: the app closed before it finished. What is shown is not the whole reply.";
+
+/// A running copy of the app, as other copies can see it. Every copy
+/// holds a shared lock on a file in the data folder for as long as this
+/// is kept. The system lets go of the lock when the app ends, however it
+/// ends, so a lock that is held always means a copy that is running.
+#[derive(Debug)]
+pub struct Running {
+    /// The file whose lock is held. None when it could not be made.
+    _lock: Option<std::fs::File>,
+    /// Whether no other copy of the app was running when this one started.
+    pub alone: bool,
+}
+
+/// Finishes opening the database as the app starts. Replies cut short
+/// when the app last ended are marked as interrupted, but only when no
+/// other copy of the app is running: a reply saved as arriving may be one
+/// that another copy is receiving right now.
+///
+/// A copy is alone when it can take the lock for itself, which the system
+/// allows only while no copy holds it at all. It then marks, and after
+/// that holds the lock as every copy does: shared. So each running copy
+/// counts, whether or not it was alone at its start. A copy that is not
+/// alone, or cannot tell, marks nothing.
+///
+/// `file` is the database's file. The lock is a file of its own beside
+/// it, which is made and never read. The second value is to be kept until
+/// the app ends.
+pub fn mark_if_alone(
+    store: Result<Store, String>,
+    file: &std::path::Path,
+) -> (Result<Store, String>, Running) {
+    let lock = std::fs::File::create(file.with_extension("lock")).ok();
+    let alone = lock.as_ref().is_some_and(|lock| lock.try_lock().is_ok());
+    let store = match store {
+        Ok(store) if alone => store.end_interrupted_turns().map(|_| store),
+        store => store,
+    };
+    // From here on this copy is one of those that run. In the moment
+    // between the two locks another copy could start and find itself
+    // alone; it would find nothing of this copy's to mark, because no
+    // reply can be arriving before the window is shown.
+    //
+    // The shared lock is waited for, not just tried: another copy that
+    // starts at the same moment holds the lock for itself while it marks,
+    // which takes a moment, and this copy must count once that is done.
+    let lock = lock.filter(|lock| {
+        if alone {
+            let _ = lock.unlock();
+        }
+        lock.lock_shared().is_ok()
+    });
+    (store, Running { _lock: lock, alone })
+}
+
 fn failed(error: rusqlite::Error) -> String {
     format!("The app could not use its database: {error}.")
 }
@@ -210,6 +267,20 @@ impl Store {
             );
         }
         Ok(())
+    }
+
+    /// Ends every turn whose reply was still arriving. Called once when
+    /// the app starts, when no reply can be arriving: such a turn is left
+    /// from a start of the app that ended in the middle of the reply. What
+    /// had arrived is kept and marked as not a complete reply. Returns how
+    /// many turns were marked.
+    pub fn end_interrupted_turns(&self) -> Result<usize, String> {
+        self.connection
+            .execute(
+                "UPDATE turns SET state = 'failed', error = ?1 WHERE state = 'arriving'",
+                [INTERRUPTED],
+            )
+            .map_err(failed)
     }
 
     /// Remembers which session of the engine a project's conversation
@@ -620,6 +691,204 @@ mod tests {
                 .map(|session| session.id),
             Some("ses_2".to_owned())
         );
+    }
+
+    /// Set for the copy of the tests that plays the app ending without
+    /// warning: the database file it writes to, and the project.
+    const ENDS_IN: &str = "TURNS_TEST_ENDS_WITHOUT_WARNING_IN";
+
+    /// Not a test of its own. Run by the test below in another process,
+    /// it saves half a reply and ends at once, as a crash would: nothing
+    /// is closed and nothing is tidied.
+    #[test]
+    fn plays_the_app_ending_without_warning() {
+        let Ok(told) = std::env::var(ENDS_IN) else {
+            return;
+        };
+        let (file, project) = told.rsplit_once('|').expect("a file and a project");
+        let store = Store::open(std::path::Path::new(file)).expect("the database");
+        let project = project.parse().expect("a project");
+        store
+            .remember_session(project, "ses_kept", "second")
+            .expect("remembered");
+        let turn = store
+            .begin_turn(project, "second", "maker/model", "What was I asking?")
+            .expect("a turn");
+        store
+            .save_turn(turn, &arriving("Half a rep"))
+            .expect("saved");
+        std::process::abort();
+    }
+
+    #[test]
+    fn after_the_app_ended_without_warning_the_half_reply_is_marked_as_interrupted() {
+        let place = Place::new("crash");
+        let store = place.store();
+        let whole = store
+            .begin_turn(place.a, "first", "maker/model", "An earlier question.")
+            .expect("a turn");
+        store
+            .save_turn(whole, &finished("Its whole reply.", 100, 20))
+            .expect("saved");
+        drop(store);
+
+        // Another process saves half a reply and ends without warning.
+        let file = place.folder.join("app").join("app.sqlite");
+        let ended = std::process::Command::new(std::env::current_exe().expect("this program"))
+            .args([
+                "--exact",
+                "turns::tests::plays_the_app_ending_without_warning",
+            ])
+            .env(ENDS_IN, format!("{}|{}", file.display(), place.a))
+            .output()
+            .expect("the other process ran");
+        assert!(!ended.status.success(), "it was to end without warning");
+
+        // The next start of the app.
+        let store = place.store();
+        assert_eq!(store.end_interrupted_turns().expect("marked"), 1);
+
+        let seen = store.conversation(place.a).expect("the conversation");
+        assert_eq!(seen.turns.len(), 2);
+        // What had finished is as it was.
+        assert_eq!(seen.turns[0].reply, "Its whole reply.");
+        assert_eq!((seen.turns[0].done, &seen.turns[0].error), (true, &None));
+        // The half reply is kept, and marked as not a complete reply.
+        let half = &seen.turns[1];
+        assert_eq!(half.question, "What was I asking?");
+        assert_eq!(half.reply, "Half a rep");
+        assert!(half.done);
+        let error = half.error.as_deref().expect("it is marked");
+        assert!(error.contains("interrupted"), "{error}");
+        assert_eq!(half.tokens, None);
+        // The agent setup is intact: the session and who answered in it.
+        assert_eq!(
+            seen.session,
+            Some(Session {
+                id: "ses_kept".to_owned(),
+                agent: "second".to_owned()
+            })
+        );
+        // The project that was not in use is untouched.
+        assert_eq!(store.conversation(place.b).expect("B").turns, []);
+
+        // A second start finds nothing more to mark.
+        assert_eq!(place.store().end_interrupted_turns().expect("marked"), 0);
+    }
+
+    /// A copy of the app starting on the place's database.
+    fn start(file: &std::path::Path) -> (Store, super::Running) {
+        let (store, running) = super::mark_if_alone(Store::open(file), file);
+        (store.expect("the database"), running)
+    }
+
+    #[test]
+    fn a_second_copy_of_the_app_does_not_mark_the_firsts_reply_as_interrupted() {
+        let place = Place::new("second-copy");
+        let file = place.folder.join("app").join("app.sqlite");
+
+        // The first copy of the app starts, and a reply begins to arrive.
+        let (first, first_runs) = start(&file);
+        assert!(first_runs.alone, "the first copy is alone");
+        let turn = first
+            .begin_turn(place.a, "first", "maker/model", "Hello?")
+            .expect("a turn");
+        first.save_turn(turn, &arriving("Hel")).expect("saved");
+
+        // A second copy starts while the reply is arriving. It is not
+        // alone, so it leaves the reply as it is.
+        let (second, second_runs) = start(&file);
+        assert!(!second_runs.alone, "the second copy is not alone");
+        let seen = second.conversation(place.a).expect("the conversation");
+        assert_eq!((seen.turns[0].done, &seen.turns[0].error), (false, &None));
+
+        // The first copy can still save the rest of its reply.
+        first
+            .save_turn(turn, &finished("Hello to you.", 100, 20))
+            .expect("the rest is saved");
+        let seen = second.conversation(place.a).expect("the conversation");
+        assert_eq!(seen.turns[0].reply, "Hello to you.");
+        assert_eq!(seen.turns[0].error, None);
+
+        // When both have ended, the next start is alone again and marks
+        // what was cut short.
+        let cut_short = first
+            .begin_turn(place.a, "first", "maker/model", "And then?")
+            .expect("a turn");
+        drop((first, first_runs, second, second_runs));
+        let (third, third_runs) = start(&file);
+        assert!(third_runs.alone, "the third copy is alone");
+        let seen = third.conversation(place.a).expect("the conversation");
+        let last = seen.turns.last().expect("a turn");
+        assert_eq!(last.id, cut_short);
+        assert!(last
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("interrupted")));
+    }
+
+    #[test]
+    fn a_copy_that_was_not_alone_still_counts_after_the_first_copy_has_ended() {
+        let place = Place::new("third-copy");
+        let file = place.folder.join("app").join("app.sqlite");
+
+        // Two copies run, and the second is receiving a reply.
+        let (first, first_runs) = start(&file);
+        let (second, second_runs) = start(&file);
+        assert!(first_runs.alone && !second_runs.alone);
+        let turn = second
+            .begin_turn(place.a, "first", "maker/model", "Hello?")
+            .expect("a turn");
+        second.save_turn(turn, &arriving("Hel")).expect("saved");
+
+        // The first copy ends. A third starts: the second still runs, so
+        // the third is not alone and marks nothing.
+        drop((first, first_runs));
+        let (third, third_runs) = start(&file);
+        assert!(!third_runs.alone, "the second copy still runs");
+        let seen = third.conversation(place.a).expect("the conversation");
+        assert_eq!((seen.turns[0].done, &seen.turns[0].error), (false, &None));
+        second
+            .save_turn(turn, &finished("Hello to you.", 100, 20))
+            .expect("the second copy saves the rest of its reply");
+
+        // A copy that was alone at its start does not stay the only one
+        // that counts: with it still running, the next is not alone.
+        drop((second, second_runs, third, third_runs));
+        let (fourth, fourth_runs) = start(&file);
+        assert!(fourth_runs.alone);
+        let (_fifth, fifth_runs) = start(&file);
+        assert!(!fifth_runs.alone);
+        drop(fourth);
+    }
+
+    #[test]
+    fn a_copy_starting_while_another_marks_waits_and_then_counts() {
+        let place = Place::new("same-moment");
+        let file = place.folder.join("app").join("app.sqlite");
+        drop(place.store());
+
+        // Another copy is in the middle of its start: it holds the lock
+        // for itself while it marks.
+        let marking = std::fs::File::create(file.with_extension("lock")).expect("the lock file");
+        marking.lock().expect("the lock, for itself");
+
+        // This copy starts at that moment. It waits for the other.
+        let starting = {
+            let file = file.clone();
+            std::thread::spawn(move || start(&file))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!starting.is_finished(), "it waits while the other marks");
+
+        marking.unlock().expect("let go");
+        drop(marking);
+        let (_store, runs) = starting.join().expect("it started");
+        assert!(!runs.alone);
+
+        // It counts as running: the next copy is not alone.
+        let (_next, next_runs) = start(&file);
+        assert!(!next_runs.alone, "the copy that waited is running");
     }
 
     #[test]

@@ -149,6 +149,9 @@ export function createChat(
   // The session as the saver last took it. When saving it failed, it is
   // saved again before the next message is asked.
   let kept = session;
+  // A saved session is from an earlier start of the app. The engine may
+  // no longer have it, so it is looked for before its first use.
+  let lookedFor = session === null;
 
   async function send(text: string, agentName: string): Promise<void> {
     const agent = agents.find((known) => known.name === agentName);
@@ -261,6 +264,18 @@ export function createChat(
     };
 
     try {
+      if (session !== null && !lookedFor) {
+        if (!(await conversations.hasSession(session.id))) {
+          session = null;
+          change({
+            notes: [
+              ...turn.notes,
+              "The engine no longer has this conversation, so this message starts a new session. The model does not know what was said before.",
+            ],
+          });
+        }
+        lookedFor = true;
+      }
       if (session === null) {
         session = {
           id: await conversations.startAgentSession(agent.name, folder),
@@ -303,7 +318,9 @@ export function Turns({ turns }: { turns: readonly Turn[] }) {
             {turn.agent} ({turn.model}):
           </p>
           {turn.notes.map((note, at) => (
-            <p key={at}>{note}</p>
+            <p key={at} data-part="note">
+              {note}
+            </p>
           ))}
           {turn.error === null ? (
             <p data-part="reply">{turn.reply}</p>
@@ -334,6 +351,19 @@ export function Turns({ turns }: { turns: readonly Turn[] }) {
       ))}
     </ol>
   );
+}
+
+/**
+ * The agent offered first: the one that answered last in the saved
+ * conversation when it still exists, and otherwise the first agent.
+ */
+export function agentToStart(
+  agents: readonly ChatAgent[],
+  earlier: Earlier | undefined,
+): string {
+  const last = earlier?.session?.agent;
+  const known = agents.find((agent) => agent.name === last);
+  return (known ?? agents[0])?.name ?? "";
 }
 
 /** What the project's replies have used so far. */
@@ -371,7 +401,7 @@ export function ChatScreen({
 }) {
   const [turns, setTurns] = useState<Turn[]>(earlier?.turns ?? []);
   const [draft, setDraft] = useState("");
-  const [chosen, setChosen] = useState(agents[0]?.name ?? "");
+  const [chosen, setChosen] = useState(() => agentToStart(agents, earlier));
   const [busy, setBusy] = useState(false);
   const chat = useMemo(
     () =>
