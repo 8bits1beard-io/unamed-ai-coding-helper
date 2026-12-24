@@ -274,6 +274,7 @@ export function LocalModels({
                       {" "}
                       <button
                         type="button"
+                        data-action="remove-server"
                         onClick={() => onRemove(server.id as number)}
                       >
                         Remove

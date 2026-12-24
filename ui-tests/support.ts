@@ -304,7 +304,10 @@ export function readLocalModels(): Promise<{
           kind: item.getAttribute("data-kind") ?? "",
           address: item.getAttribute("data-address") ?? "",
           running: item.getAttribute("data-running") === "true",
-          removable: item.querySelector("button") !== null,
+          // The Remove button itself: a row also holds the buttons that
+          // choose a model, which every server has.
+          removable:
+            item.querySelector('button[data-action="remove-server"]') !== null,
           // The name alone: beside it are the buttons that choose it.
           models: [
             ...item.querySelectorAll(
