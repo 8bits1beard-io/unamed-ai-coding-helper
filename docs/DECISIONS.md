@@ -535,3 +535,9 @@ Not known until Joshua signs in: whether the engine offers the two OpenAI models
 - **It also shows the app from an installer starts and opens its window**, which was the open check of T0.1-11. The agent counts that check as met; listed for Joshua's review.
 - **About 4,500 to 5,000 tokens go in with a one-line message.** That is the engine's own instructions and tool descriptions for the agent. Noted for the cost features; nothing is changed.
 - **New standing rules from Joshua**, written at the top of `docs/PROGRESS.md`: do not stop between tasks or stages; make routine decisions, record them here and list each in one line for his review; what needs him goes under "Waiting on Joshua" while everything else carries on; his hands-on checks never block a task or a tag; a high-severity Dependabot alert in something that ships in the app is fixed as a normal task, and the rest are listed.
+
+## D50. The app's version follows the stage tag (2026-12-23, task T0.2-11)
+
+- The build plan tags each completed stage `v0.<stage>.0`. The app's own version, defined once in `src-tauri/tauri.conf.json` and copied to `package.json`, `Cargo.toml` and the two lockfiles (D27), is set to the same number in the stage's last task, so that the installers of the tag `v0.2.0` say 0.2.0 on the screen and in their file names.
+- Stage 0.1 did not need this, because the version already was 0.1.0.
+- Made by the agent under Joshua's standing rule for routine decisions, and listed for his review.

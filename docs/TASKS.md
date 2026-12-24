@@ -4,7 +4,7 @@ Author: Joshua Walderbach
 
 The ordered task list for the current stage. Each task follows the cycle in section 4 of `docs/BUILD_PLAN.md`. A task is done only when every check listed under it passes.
 
-Status: Joshua approved the stage 0.2 list on 2026-12-23 with one change: the real dollar check moves to stage 0.4 (decision D38). Stage 0.1, further down, is complete and was approved by Joshua on 2026-12-20.
+Status: stage 0.2 is complete (summary in `docs/PROGRESS.md`). The task list for stage 0.3 is written next, as its own task. Joshua approved the stage 0.2 list on 2026-12-23 with one change: the real dollar check moves to stage 0.4 (decision D38). Stage 0.1, further down, is complete and was approved by Joshua on 2026-12-20.
 
 ## Stage 0.2 Engine (the gate)
 
@@ -130,7 +130,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - A record whose total is higher than the sum of its steps is read without error and reports the difference.
   - A record with a missing or malformed field is refused with a clear error, not read as zero.
 - Checks: the tests pass on both systems.
-- Status: done in its pull request (D48). The relay also passes on a read of one session, for its total.
+- Status: done, pull request 26 (D48). The relay also passes on a read of one session, for its total.
 
 ### T0.2-09 Real dollar figures with a per-token key (moved to stage 0.4)
 
@@ -158,7 +158,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Checks:
   - Every task above is done. T0.2-09 is not among them: it moved to stage 0.4 (D38).
   - The tag's run produced both installers, each with the engine inside.
-- Status: open
+- Status: done in its pull request (D50). The tag is made after the merge, and its run is noted in the log of `docs/PROGRESS.md`.
 
 ## Stage 0.1 Foundation (supervised, one task at a time)
 
