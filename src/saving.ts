@@ -47,6 +47,40 @@ export function saverFor(call: BackendCall, project: number): Saver {
   };
 }
 
+/**
+ * Reads one project's conversation for a screen that is about to carry it
+ * on. A reply can still be arriving: the user opened another project
+ * while it did, and came back. Such a reply belongs to the screen that
+ * asked for it, which goes on saving it. So the conversation is read
+ * again after each `wait` and shown as it grows, and it is handed over
+ * only when every reply has ended. Resolves with null when `gone` says
+ * that the project was left in the meantime.
+ */
+export async function loadWhenSettled(
+  call: BackendCall,
+  project: number,
+  screen: {
+    show(turns: Turn[]): void;
+    wait(): Promise<void>;
+    gone(): boolean;
+  },
+): Promise<Earlier | null> {
+  for (;;) {
+    const saved = await loadConversation(call, project);
+    if (screen.gone()) {
+      return null;
+    }
+    if (saved.turns.every((turn) => turn.done)) {
+      return saved;
+    }
+    screen.show(saved.turns);
+    await screen.wait();
+    if (screen.gone()) {
+      return null;
+    }
+  }
+}
+
 /** Reads one project's conversation as it was saved. */
 export async function loadConversation(
   call: BackendCall,

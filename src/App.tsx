@@ -3,7 +3,13 @@
 // Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
 
 import { useEffect, useMemo, useState } from "react";
-import { type ChatAgent, ChatScreen, type Earlier } from "./chat";
+import {
+  type ChatAgent,
+  ChatScreen,
+  type Earlier,
+  type Turn,
+  Turns,
+} from "./chat";
 import { connectToEngine } from "./conversation";
 import { EngineNotice, type EngineStatus, watchEngine } from "./engine";
 import {
@@ -17,7 +23,7 @@ import {
   type ProjectsView,
   Sidebar,
 } from "./projects";
-import { loadConversation, saverFor } from "./saving";
+import { loadWhenSettled, saverFor } from "./saving";
 import { readStorage, type Storage, StorageNotice } from "./storage";
 
 /**
@@ -32,6 +38,8 @@ function Chat({ project }: { project: Project }) {
   // until it has been read, so that nothing is added to a part of it.
   const [earlier, setEarlier] = useState<Earlier | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
+  // A reply that was still arriving when the project was opened again.
+  const [arriving, setArriving] = useState<Turn[] | null>(null);
   const saver = useMemo(
     () => (call === null ? undefined : saverFor(call, project.id)),
     [call, project.id],
@@ -64,9 +72,13 @@ function Chat({ project }: { project: Project }) {
         }
       },
     );
-    loadConversation(call, project.id).then(
+    loadWhenSettled(call, project.id, {
+      show: setArriving,
+      wait: () => new Promise((resolve) => setTimeout(resolve, 500)),
+      gone: () => gone,
+    }).then(
       (saved) => {
-        if (!gone) {
+        if (saved !== null) {
           setEarlier(saved);
         }
       },
@@ -90,6 +102,16 @@ function Chat({ project }: { project: Project }) {
   }
   if (problem !== null) {
     return <p role="alert">The app could not list its agents: {problem}</p>;
+  }
+  if (earlier === null && arriving !== null) {
+    return (
+      <section>
+        <Turns turns={arriving} />
+        <p data-part="still-arriving">
+          This reply is still arriving. You can write again when it has ended.
+        </p>
+      </section>
+    );
   }
   if (conversations === null || agents === null || earlier === null) {
     return null;

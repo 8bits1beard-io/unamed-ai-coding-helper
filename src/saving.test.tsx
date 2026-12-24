@@ -23,7 +23,7 @@ import {
   type ReplyEvent,
   type Tokens,
 } from "./conversation";
-import { saverFor } from "./saving";
+import { loadWhenSettled, saverFor } from "./saving";
 
 const agents: ChatAgent[] = [
   { name: "first", model: "maker/model-one" },
@@ -47,6 +47,7 @@ function world(
   const saved: Turn[] = [];
   let refuseBegin: string | null = null;
   let refuseSave: string | null = null;
+  let refuseSession: string | null = null;
 
   const conversations: Conversations = {
     startSession: () => Promise.reject(new Error("not used by the screen")),
@@ -82,6 +83,9 @@ function world(
       return Promise.resolve();
     },
     session: (id, agent) => {
+      if (refuseSession !== null) {
+        return Promise.reject(new Error(refuseSession));
+      }
       log.push(`save: session ${id} ${agent}`);
       return Promise.resolve();
     },
@@ -97,6 +101,9 @@ function world(
     },
     refuseSave: (reason: string) => {
       refuseSave = reason;
+    },
+    refuseSession: (reason: string | null) => {
+      refuseSession = reason;
     },
   };
 }
@@ -301,4 +308,144 @@ test("the saver sends each thing to the backend by name, for its own project", a
     'turn_save {"turn":7,"progress":{"reply":"Hi.","notes":["a note"],"tokens":{"input":1,"output":2,"reasoning":0,"cacheRead":0,"cacheWrite":0},"error":null,"done":true}}',
     'session_remember {"project":3,"session":"ses_1","agent":"first"}',
   ]);
+});
+
+test("a session that could not be saved is saved before the next message is asked", async () => {
+  const { conversations, saver, log, refuseSession } = world();
+  const views: Turn[][] = [];
+  const chat = createChat(conversations, agents, (turns) => views.push(turns), {
+    saver,
+  });
+
+  refuseSession("The disk is full.");
+  await chat.send("One.", "first");
+  // Not asked: a reply in a session the app cannot find again would be
+  // cut off from the conversation the next time the project is opened.
+  expect(log.filter((line) => line.startsWith("engine: ask"))).toEqual([]);
+  expect(views.at(-1)?.at(-1)?.error).toContain("The disk is full.");
+
+  refuseSession(null);
+  await chat.send("Two.", "first");
+  await chat.send("Three.", "second");
+
+  // The session opened for the first message is used, not a second one.
+  expect(log.filter((line) => line === "engine: start first")).toHaveLength(1);
+  expect(log.indexOf("save: session ses_new first")).toBeGreaterThan(-1);
+  expect(log.indexOf("save: session ses_new first")).toBeLessThan(
+    log.indexOf("engine: ask ses_new Two."),
+  );
+  expect(log.indexOf("save: session ses_new second")).toBeLessThan(
+    log.indexOf("engine: ask ses_new Three."),
+  );
+});
+
+test("a handover that could not be saved is saved before the next message is asked", async () => {
+  const { conversations, saver, log, refuseSession } = world();
+  const chat = createChat(conversations, agents, () => {}, { saver });
+  await chat.send("One.", "first");
+
+  refuseSession("The disk is full.");
+  await chat.send("Two.", "second");
+  refuseSession(null);
+  await chat.send("Three.", "second");
+
+  expect(log.filter((line) => line.startsWith("engine: ask"))).toEqual([
+    "engine: ask ses_new One.",
+    "engine: ask ses_new Three.",
+  ]);
+  expect(log.indexOf("save: session ses_new second")).toBeGreaterThan(-1);
+  expect(log.indexOf("save: session ses_new second")).toBeLessThan(
+    log.indexOf("engine: ask ses_new Three."),
+  );
+  // The engine was told of the handover once.
+  expect(
+    log.filter((line) => line === "engine: switch ses_new second"),
+  ).toHaveLength(1);
+});
+
+test("a conversation whose reply is still arriving is shown as it grows, and handed over only when it has ended", async () => {
+  const saved = (reply: string, done: boolean) => ({
+    turns: [
+      {
+        id: 1,
+        agent: "first",
+        model: "maker/model-one",
+        question: "Hello.",
+        reply,
+        notes: [],
+        tokens: done ? tokens(10, 2) : null,
+        error: null,
+        done,
+      },
+    ],
+    session: { id: "ses_1", agent: "first" },
+  });
+  const answers = [
+    saved("Go", false),
+    saved("Good d", false),
+    saved("Good day.", true),
+  ];
+  let loads = 0;
+  let waits = 0;
+  const seen: string[] = [];
+
+  const earlier = await loadWhenSettled(
+    () => Promise.resolve(answers[Math.min(loads++, answers.length - 1)]),
+    3,
+    {
+      show: (turns) => seen.push(turns.at(-1)?.reply ?? ""),
+      wait: () => {
+        waits += 1;
+        return Promise.resolve();
+      },
+      gone: () => false,
+    },
+  );
+
+  expect(seen).toEqual(["Go", "Good d"]);
+  expect(waits).toBe(2);
+  expect(earlier?.turns.at(-1)).toMatchObject({
+    reply: "Good day.",
+    done: true,
+    tokens: { input: 10, output: 2 },
+  });
+  expect(earlier?.session).toEqual({ id: "ses_1", agent: "first" });
+});
+
+test("waiting for a reply to end stops when the project is left", async () => {
+  let loads = 0;
+  let left = false;
+  const earlier = await loadWhenSettled(
+    () => {
+      loads += 1;
+      return Promise.resolve({
+        turns: [
+          {
+            id: 1,
+            agent: "first",
+            model: "maker/model-one",
+            question: "Hello.",
+            reply: "",
+            notes: [],
+            tokens: null,
+            error: null,
+            done: false,
+          },
+        ],
+        session: null,
+      });
+    },
+    3,
+    {
+      show: () => {},
+      wait: () => {
+        left = true;
+        return Promise.resolve();
+      },
+      gone: () => left,
+    },
+  );
+
+  expect(earlier).toBeNull();
+  expect(loads).toBe(1);
 });

@@ -138,6 +138,9 @@ export function createChat(
     notes: [...turn.notes],
   }));
   let session = options.earlier?.session ?? null;
+  // The session as the saver last took it. When saving it failed, it is
+  // saved again before the next message is asked.
+  let kept = session;
 
   async function send(text: string, agentName: string): Promise<void> {
     const agent = agents.find((known) => known.name === agentName);
@@ -244,11 +247,14 @@ export function createChat(
           id: await conversations.startAgentSession(agent.name, folder),
           agent: agent.name,
         };
-        await saver?.session(session.id, session.agent);
       } else if (session.agent !== agent.name) {
         await conversations.switchAgent(session.id, agent.name);
         session = { id: session.id, agent: agent.name };
+      }
+      // Nothing is asked in a session the app could not find again.
+      if (kept?.id !== session.id || kept.agent !== session.agent) {
         await saver?.session(session.id, session.agent);
+        kept = session;
       }
       const reply = await conversations.ask(session.id, question, take, {
         retries: RETRIES,
