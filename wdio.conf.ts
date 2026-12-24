@@ -5,6 +5,9 @@
 // Settings for the UI tests, which start the real app and control it.
 // Build the app for them first with "npm run build:ui-test".
 
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import process from "node:process";
 import type { TauriCapabilities } from "@wdio/tauri-service";
 import {
@@ -24,6 +27,19 @@ process.env.UI_TEST_ENGINE_MODELS = JSON.stringify({
   provider: engineSettingsFor(`http://127.0.0.1:${STAND_IN_PORT}/v1`).provider,
   models: STAND_IN_AGENTS.map((agent) => agent.model),
 });
+
+// A test cannot work the system's folder window. The app made for the UI
+// tests, and only that one, takes a folder from this list each time the
+// window would have opened (see `ask_for_a_folder` in src-tauri/src/lib.rs).
+// The folders are made here, before anything starts the app.
+const PROJECT_FOLDERS = mkdtempSync(join(tmpdir(), "ui-test-projects-"));
+process.env.UI_TEST_PROJECT_FOLDERS = ["one", "two", "three", "four", "five"]
+  .map((name) => {
+    const folder = join(PROJECT_FOLDERS, name);
+    mkdirSync(folder);
+    return folder;
+  })
+  .join(delimiter);
 
 let standIn: StandIn | undefined;
 
@@ -52,5 +68,6 @@ export const config: WebdriverIO.Config = {
   },
   onComplete: async () => {
     await standIn?.stop();
+    rmSync(PROJECT_FOLDERS, { recursive: true, force: true, maxRetries: 5 });
   },
 };

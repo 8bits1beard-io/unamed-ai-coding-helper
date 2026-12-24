@@ -72,9 +72,10 @@ export type Conversations = {
   startSession(model: ModelChoice): Promise<string>;
   /**
    * Opens a session that `agent` answers, with the model the agent was
-   * given in the engine's settings. Returns the session's name.
+   * given in the engine's settings. `folder` is the project's folder,
+   * where the session runs. Returns the session's name.
    */
-  startAgentSession(agent: string): Promise<string>;
+  startAgentSession(agent: string, folder?: string): Promise<string>;
   /** Hands the session to another agent, from the next prompt on. */
   switchAgent(sessionID: string, agent: string): Promise<void>;
   /**
@@ -137,8 +138,15 @@ export function connectToEngine(connection: EngineConnection): Conversations {
     return session.id;
   }
 
-  async function startAgentSession(agent: string): Promise<string> {
-    const session = await client.session.create({ agent });
+  async function startAgentSession(
+    agent: string,
+    folder?: string,
+  ): Promise<string> {
+    const session = await client.session.create(
+      folder === undefined
+        ? { agent }
+        : { agent, location: { directory: folder } },
+    );
     return session.id;
   }
 

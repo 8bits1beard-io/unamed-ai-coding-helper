@@ -263,3 +263,17 @@ test("the screen offers both agents with their models, a place to type and a way
     expect(html).toContain(agent.model);
   }
 });
+
+test("the conversation's session is opened in the project's folder", async () => {
+  const { conversations } = pretend();
+  const opened: (string | undefined)[] = [];
+  conversations.startAgentSession = (_agent, folder) => {
+    opened.push(folder);
+    return Promise.resolve("ses_1");
+  };
+  const chat = createChat(conversations, agents, () => {}, "/home/me/website");
+
+  await chat.send("Hello.", "first");
+
+  expect(opened).toEqual(["/home/me/website"]);
+});

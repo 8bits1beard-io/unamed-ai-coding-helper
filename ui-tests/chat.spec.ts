@@ -8,6 +8,7 @@
 
 import { mkdirSync } from "node:fs";
 import { STAND_IN_MODELS } from "../scripts/test-support/stand-in-model.ts";
+import { withAnOpenProject } from "./support.ts";
 
 const SCREENSHOTS = "ui-tests/screenshots";
 
@@ -15,6 +16,9 @@ describe("the chat screen", () => {
   it("sends a message to the second agent and shows its reply and token count", async function () {
     // A first start unpacks the engine's files, which can take a while.
     this.timeout(180_000);
+
+    // A conversation belongs to a project, so one is opened first.
+    await withAnOpenProject();
 
     // The screen appears once the engine runs.
     const message = $("textarea");
@@ -30,7 +34,14 @@ describe("the chat screen", () => {
 
     await $('input[type="radio"][value="second"]').click();
     await message.setValue("Say hello.");
-    await $("button").click();
+    // The Send button is the one inside the conversation.
+    await browser.execute(() =>
+      document
+        .querySelector<HTMLElement>(
+          'section[aria-label="Conversation"] section > button',
+        )
+        ?.click(),
+    );
 
     await browser.waitUntil(
       () =>

@@ -254,10 +254,20 @@ async fn off_the_window<T: Send + 'static>(
 async fn engine_open(
     engine: tauri::State<'_, SharedEngine>,
     relay: tauri::State<'_, SharedRelay>,
+    store: tauri::State<'_, SharedStore>,
     method: String,
     path: String,
     body: Option<String>,
 ) -> Result<Opened, String> {
+    // A session is opened only in a folder the user made a project of.
+    if opens_a_session(&method, &path) {
+        let problem = with_store(&store, |store| {
+            Ok(projects::session_problem(store, body.as_deref()))
+        })?;
+        if let Some(problem) = problem {
+            return Err(problem);
+        }
+    }
     let access = match engine.lock() {
         Ok(state) => match &*state {
             EngineState::Running(engine) => Some(engine.access()),
@@ -268,6 +278,12 @@ async fn engine_open(
     let (port, password) = access.ok_or_else(|| "the engine is not running".to_owned())?;
     let relay = Arc::clone(&relay);
     off_the_window(move || relay.open(port, &password, &method, &path, body.as_deref())).await
+}
+
+/// Whether a request to the engine is one that opens a session.
+fn opens_a_session(method: &str, path: &str) -> bool {
+    let name = path.split(['?', '#']).next().unwrap_or_default();
+    method == "POST" && name.trim_end_matches('/') == "/api/session"
 }
 
 /// The next piece of an open reply, as raw bytes. An empty piece means the
@@ -394,9 +410,26 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use super::{opens_a_session, storage_problem_of, SharedStore};
     use super::{status_of, stop_engine, EngineState, SharedEngine};
-    use super::{storage_problem_of, SharedStore};
     use std::sync::Mutex;
+
+    /// The check on a session's folder is made for every way of writing the
+    /// request that opens one, and for no other request.
+    #[test]
+    fn the_request_that_opens_a_session_is_known_however_it_is_written() {
+        for path in [
+            "/api/session",
+            "/api/session?x=1",
+            "/api/session/",
+            "/api/session#a",
+        ] {
+            assert!(opens_a_session("POST", path), "{path}");
+        }
+        assert!(!opens_a_session("GET", "/api/session"));
+        assert!(!opens_a_session("POST", "/api/session/ses_1/prompt"));
+        assert!(!opens_a_session("POST", "/api/info"));
+    }
 
     /// A database that could not be opened is reported with its reason, and
     /// one that could is reported as no problem.
