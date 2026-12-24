@@ -753,3 +753,16 @@ Decided by the agent under the standing rules. A fault found in the app, not a n
 - **The fix.** The app offers the engine up to three ports. It goes on to the next only when the engine ended at once with that message. A wrong version, an engine that does not answer, or anything slow is reported the first time, as before.
 - **No test was changed.** One was added.
 
+## D67. How a key reaches a provider without entering the engine (2026-12-24, task T0.4-02)
+
+Joshua chose option 1 of D60. The detail below was decided by the agent.
+
+- **The app listens on this machine's own address**, on a port the system picks (`src-tauri/src/outbound.rs`). The engine is told that each provider with a key lives there, under the provider's name, and is given **a pass** in place of a key.
+- **The pass** is 32 random bytes from the system, made new each time the app starts. A request without it is refused before any provider is reached. The engine puts the pass wherever that provider wants its key (an `Authorization` header, a header of the provider's own, the address); the app puts the key in the same place and sends the request on to the provider's real address. The key is read from the keychain for each request, so a removed key stops working at once.
+- **The answer** is passed back piece by piece as it arrives, so replies still appear while they are written.
+- **The key goes only to the address kept for that provider.** A redirect is not followed. No error says the key, the address included where a provider takes the key after a question mark.
+- **What is weaker than ideal, said plainly.** The pass is in the engine's settings file while the app runs, as the engine's settings are a file. A program of the same user that reads it could send requests through the app, and so spend from the user's key, until the app is closed. It could not learn the key. The other places the pass could go are worse: the engine's environment is handed to every command an agent runs (D42). This is on the review list.
+- **A provider could send the key back** in its answer, and the answer goes to the engine. Nothing in the app can prevent that; the provider is the one the user chose.
+- **New dependencies**, both allowed for the app: `ureq` 3.6.0 (MIT or Apache-2.0), with only the feature that uses the operating system's own TLS and its own list of trusted certificates, so no second list of certificates is shipped; and `getrandom` 0.4.4 (MIT or Apache-2.0), which was already in the app through Tauri. `ureq` brings `native-tls`, `der`, `pem-rfc7468`, `base64ct`, `rustls-pki-types`, `ureq-proto`, `utf8-zero` and, by system, `security-framework`, `schannel` and `openssl` with its helpers, all MIT, Apache-2.0 or both. The license check passes. The app's request to a provider uses the system's proxy settings from the environment, as `ureq` does unless told otherwise.
+- **Tests.** Pretend providers inside the tests: the key arrives where the pass was; without the pass nothing is reached; an unknown provider or one with no key is refused; a removed key stops working; the provider's own refusal comes back as it is; a redirect is not followed; an answer in two pieces arrives as two; a body sent in pieces is put together; a provider that is not there gives an error without the key or the pass.
+

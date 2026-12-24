@@ -11,6 +11,7 @@ pub mod engine;
 pub mod local;
 pub mod models;
 pub mod notes;
+pub mod outbound;
 pub mod projects;
 pub mod relay;
 pub mod secrets;

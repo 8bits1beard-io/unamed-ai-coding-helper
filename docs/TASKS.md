@@ -51,7 +51,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - The key is not in the engine's settings file, in the interface's memory after the save, or in any message the backend returns.
   - UI test, in the GitHub runs: paste a key for the stand-in provider and get a reply.
 - Checks: the tests pass on both systems.
-- Status: open again. Joshua chose on 2026-12-24: the key never enters the engine; the app adds it on the way to the provider (D60, option 1). The trial with the key in the engine's environment stays as a record and is not used by the app.
+- Status: open again. Joshua chose on 2026-12-24: the key never enters the engine; the app adds it on the way to the provider (D60, option 1). The trial with the key in the engine's environment stays as a record and is not used by the app. In work: the listener that adds the key is written and tested (D67); saving a key, the screen and the engine's settings are next.
 
 ### T0.4-03 Other providers
 
