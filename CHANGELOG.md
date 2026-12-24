@@ -4,7 +4,7 @@ Author: Joshua Walderbach
 
 One entry per merged task, grouped by version. Versions follow section 6 of `docs/BUILD_PLAN.md`: each completed stage is tagged `v0.<stage>.0`.
 
-## Unreleased (stage 0.2 Engine, will be v0.2.0)
+## v0.2.0 (stage 0.2 Engine, 2026-12-23)
 
 - T0.2-00: wrote the task list for stage 0.2. No code.
 - T0.2-00a: the guard now lets a push go only to `origin` and name only a task branch, a version tag or `HEAD`. Recorded Joshua's decisions for the stage (D38).
@@ -17,6 +17,7 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.2-07: the app writes two agents into the engine's settings, each with its own model and its own rule to ask before doing anything. One session can be answered by both.
 - T0.2-10: a plain chat screen. Type a message, pick one of two agents, and see the reply arrive with its token count. Errors, a missing sign-in included, are said in plain words. The interface can now reach only the parts of the engine the app uses, and nothing about a sign-in.
 - T0.2-08: the app reads a session's record from the engine: for every step its agent, model, cost, tokens and times, and the session's total as the engine reports it, with the difference from the steps shown as the engine's overhead. A record with a missing or malformed field is refused, not read as zero (D48).
+- T0.2-11: the stage summary. The engine passed the gate. The app's version is now 0.2.0 (D50). End of stage 0.2.
 
 ## v0.1.0 (stage 0.1 Foundation, 2026-12-22)
 

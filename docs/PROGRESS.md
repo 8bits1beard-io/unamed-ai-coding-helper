@@ -16,12 +16,12 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 
 ## Where things stand
 
-- Stage: 0.2 Engine (the gate). Its task list is in `docs/TASKS.md`. Joshua approved it on 2026-12-23 with one change, and his decisions for the stage are D38. Stage 0.1 is complete and tagged `v0.1.0`; its summary is in the section "Stage 0.1 summary" below.
-- Done in stage 0.2: T0.2-00, T0.2-00a, T0.2-01 (the engine is inside the app, D39), T0.2-02 (the app starts and stops it, D40), T0.2-03 (a wrong engine version is refused, D41), T0.2-04 (the password stays private, D42), T0.2-05 (the stand-in model, D43), T0.2-06 (a prompt and its streamed reply, D44; the engine always starts with an "ask about everything" rule, D45), T0.2-07 (two agents on two models, D46), T0.2-10 (the plain chat screen, D47; Joshua tried it with both real models and both replied, D49), T0.2-08 (the session record, D48).
+- Stage: 0.2 Engine (the gate) is complete, and **the engine passed the gate**; its summary is in the section "Stage 0.2 summary" below. The tag `v0.2.0` is made as soon as the pull request of T0.2-11 has merged; if the log below has no entry for the tag, make it first. Stage 0.3 Projects and storage is next. Stage 0.1 is complete and tagged `v0.1.0`.
+- Done in stage 0.2: T0.2-00, T0.2-00a, T0.2-01 (the engine is inside the app, D39), T0.2-02 (the app starts and stops it, D40), T0.2-03 (a wrong engine version is refused, D41), T0.2-04 (the password stays private, D42), T0.2-05 (the stand-in model, D43), T0.2-06 (a prompt and its streamed reply, D44; the engine always starts with an "ask about everything" rule, D45), T0.2-07 (two agents on two models, D46), T0.2-10 (the plain chat screen, D47; Joshua tried it with both real models and both replied, D49), T0.2-08 (the session record, D48), T0.2-11 (the stage summary; the app's version is 0.2.0, D50).
 - **Every trial server must be stopped by the same command that started it, or run on a time limit, so that none is left running** (Joshua, 2026-12-23). The sandbox refuses signals to a process that an earlier command started, and it hides such processes from `pgrep` and `lsof`. For the engine, use `scripts/test-support/test-engine.ts`: its runner stops the engine when the script that started it ends, however it ends, and after five minutes in any case.
 - **The engine's model list fetch stays off** (Joshua, 2026-12-23). Revisit it in stage 0.4, where the spec needs a live list from each connected provider. Do not switch it on before then.
 - **How the interface calls the backend is settled** (Joshua, 2026-12-23): as recorded in D41, through the door Tauri gives the page, without Tauri's JavaScript library.
-- Next: T0.2-11, the stage summary and the tag `v0.2.0`. Then the task list for stage 0.3 and on, under the standing rules above. T0.2-09 has moved to stage 0.4 and the stage tag does not wait for it.
+- Next: the tag `v0.2.0`, then T0.3-00, the task list for stage 0.3, and on through that stage, under the standing rules above. T0.2-09 has moved to stage 0.4 and the stage tag does not wait for it.
 - When waiting for GitHub, watch the run with a plain `gh` command; if a timer is declined, check again every few minutes (Joshua, 2026-12-23).
 - Engine files (found on 2026-12-23): OpenCode 2.6.6 is published two ways. As npm packages, one per system, `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`, MIT, no install script, about 235 MB and 274 MB unpacked, from `registry.npmjs.org`, which the sandbox already allows. And as files on the GitHub release `v2.6.6` of `anomalyco/opencode`, with SHA-256 checksums, which `github.com` hands on to `release-assets.githubusercontent.com`, an address not on the list. The task list uses the npm packages.
 - State: every task of stage 0.1 is done. The app starts its own engine, shows a plain chat screen with two agents on two models, and can read a session's record.
@@ -47,6 +47,7 @@ Nothing.
 
 One line for each decision the agent made without waiting (standing rule 2). The detail is in `docs/DECISIONS.md`.
 
+- D50: the app's version is set to the stage's number in the stage's last task, so the build of the tag `v0.2.0` says 0.2.0.
 - D49: the open check of T0.1-11 (install the macOS installer, see the window open) is counted as met, because Joshua installed a later build and used its chat screen.
 - D48: a step that failed or has not ended is read with no usage, not refused, because the engine reports none for it. A finished step with a missing field is refused.
 - D48: the relay passes on one more request, a read of one session by its name, for its total.
@@ -60,6 +61,29 @@ Read on 2026-12-23: seven open, all in packages that only development tools use.
 - 6, medium, `css-what` (fixed in 8.1.0): passes on unsafe characters in a CSS selector. Brought by `cheerio` inside `webdriverio`. Does not ship.
 - 3 and 1, medium, `minimatch` (fixed in 11.0.8 and 11.0.1): wrong or slow matching of file patterns. Brought by `mocha` and `archiver` inside the UI test tools. Does not ship.
 - 2, medium, `glob` (fixed in 14.0.6): a missing limit on ignore patterns. Brought by `mocha`. Does not ship.
+
+## Stage 0.2 summary
+
+Written on 2026-12-23 as part of T0.2-11, the last task of the stage. The tag `v0.2.0` is made after that task's pull request merges.
+
+**The engine passed the gate.** Every point of the build plan's stage 0.2 was made to work and is held by an automated test on macOS and Windows, except the real dollar check, which Joshua moved to stage 0.4 (D38).
+
+- **What exists.** The app carries OpenCode 2.6.6 inside it, starts it when the app starts and stops it when the app ends. It refuses any other engine version and says why. The engine makes its own password, which the app holds in memory only. The app writes the engine's settings before every start: ask about everything, and two agents, each on its own model with its own "ask" rule. One plain chat screen sends a message to either agent and shows the reply as it arrives, with its token count. The app can read a session's record: for every step its agent, model, cost, tokens and times, and the session's total with the engine's overhead.
+- **Shown with real models.** Joshua installed the build, signed the engine in through his ChatGPT plan with one command, and got a reply from each agent on its own model (D49).
+- **How it went.** Twelve tasks, T0.2-00 to T0.2-08 with T0.2-00a, T0.2-10 and T0.2-11, in twelve pull requests, 16 to 27. No task was blocked. Decisions D38 to D49 were recorded.
+- **What the stage taught.**
+  - Left alone, the engine runs a shell command without asking, sends the user's own Claude Code instructions and skills to the model, offers models hosted by its makers, and fetches a model list at start. The app switches each of these off or overrides it, and a test holds each one.
+  - The engine's interface is far wider than the app needs: files, shell, sign-in details, its own settings. The interface reaches the engine only through a relay in the backend, which passes on a short list of requests by name and refuses the rest.
+  - A stand-in model on the test machine makes every engine test free, repeatable and offline. It plays two models with known token counts and prices.
+  - The engine's record gives the cost as price times tokens, and its session total includes work of its own, such as asking for a title.
+  - A one-line message to a real model takes about 5,000 tokens in, as the spec's engine test found.
+  - Codex found one priority-1 fault in this stage, the missing "ask" rule, before it reached `main`.
+- **Still open for Joshua.**
+  - Read "Decisions for Joshua to review" and the two lists "Needs Joshua's review".
+  - Apply `docs/pending/build-plan.md` with his next batch of protected-file changes.
+  - Install the build of the tag, use it, and note anything that works but feels wrong (build plan section 9). This does not hold up the next stage.
+- **Known and not acted on.** Seven Dependabot alerts, one high, all in development tools and none in the app. They are listed under "Dependabot alerts".
+- **Not done in this stage, by design.** Real dollar figures (stage 0.4). Granting a permission from the screen (stage 0.6). The engine's sign-in is kept by the engine in its own file in the app's engine folder, a known exception until stage 0.4 (D38); the app does not read or copy it. The engine's built-in agents are not hidden.
 
 ## Stage 0.1 summary
 
@@ -250,3 +274,6 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-23: Pull request 25 (T0.2-10) merged as `020b948`. Codex had no findings. "Checks on macOS" was cancelled once for lack of a runner and passed on its first re-run. The UI test of the chat screen passed in the real app on both systems.
 - 2026-12-23: Joshua installed that build, signed the engine in with the one command and sent one message to each agent through his ChatGPT plan. Both replied: the first with "Tokens: 5055 in, 11 out", the second with "Tokens: 4521 in, 11 out" (D49). He gave five standing rules, now at the top of this file.
 - 2026-12-23: T0.2-08. A trial first, under the runner: the engine's record of a session with two agents, and of one whose steps broke off. Tests first: both new test files failed for want of `src/record.ts`. With the code written, the tests on samples passed and the two with the real engine failed, rightly: the engine refuses a page request that names both a cursor and an order. Fixed in the code. The relay's test for a read of one session was seen to fail before the relay let it through. The seven Dependabot alerts were read and listed above; none is in the app.
+- 2026-12-23: Pull request 26 (T0.2-08) merged as `0a02ff9`. Codex had no findings. The three required jobs passed first time. "Installer for macOS" was cancelled three times for lack of a runner (the first run and two re-runs) and passed on the third re-run, the last one the rule allows. Joshua's Mac went to sleep during the wait; nothing was lost.
+- 2026-12-23: Trials for stage 0.3 while waiting, each with the engine under the runner. One engine runs sessions in different folders: a session is opened with a folder, and the engine tells the model about that folder only. A session is still there, with its messages, after the engine is stopped and started again on the same data folder, and the next prompt carries the earlier conversation. A note can be put at the head of a session with no reply asked for (the client's `session.synthetic` with `resume: false`); the first request to the model then holds it before the user's first message. A scratch crate showed that `rusqlite` 0.44.0 with SQLite compiled in can be fetched and built in the sandbox (SQLite 3.55.0), and that everything it brings is MIT, Apache-2.0 or Zlib, all on the allowed list.
+- 2026-12-23: T0.2-11. Wrote the stage summary. The app's version is now 0.2.0 in its five places (D50).
