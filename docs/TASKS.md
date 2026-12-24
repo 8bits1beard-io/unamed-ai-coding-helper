@@ -36,7 +36,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - A file that is not a database is refused with a clear message and is not overwritten.
   - The license check passes with the new crate, and the app's settings still give the interface no access to the database.
 - Checks: the tests pass on both systems; `npm run build:local` passes; the installers still build.
-- Status: done in its pull request (D52)
+- Status: done, pull request 29 (D52). Codex reviewed with no findings.
 
 ### T0.3-02 Projects
 
@@ -47,7 +47,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - Two projects cannot share a folder, and a project needs a name and a folder that exists.
   - The open project is remembered across a restart.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: done in its pull request (D53). The folder window itself cannot be worked by a test; Joshua sees it when he tries the sidebar of T0.3-03.
 
 ### T0.3-03 The project sidebar
 

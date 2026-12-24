@@ -7,10 +7,12 @@ use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 pub mod engine;
+pub mod projects;
 pub mod relay;
 pub mod store;
 
 use engine::{AgentSetting, Engine, EngineSettings};
+use projects::{ChosenFolder, Project, ProjectList};
 use relay::{Opened, Relay};
 use store::Store;
 
@@ -139,6 +141,96 @@ fn storage_problem_of(store: &SharedStore) -> Option<String> {
     }
 }
 
+/// Does `work` with the database, or says why there is none.
+fn with_store<T>(
+    store: &SharedStore,
+    work: impl FnOnce(&Store) -> Result<T, String>,
+) -> Result<T, String> {
+    let store = store
+        .lock()
+        .map_err(|_| "The app lost track of its database.".to_owned())?;
+    match &*store {
+        Ok(store) => work(store),
+        Err(problem) => Err(problem.clone()),
+    }
+}
+
+/// The app's own data folder, which no project may touch.
+struct DataFolder(std::path::PathBuf);
+
+/// The folder the user chose last, until a project is made of it.
+type SharedChoice = Arc<ChosenFolder>;
+
+/// Opens the system's own window for choosing a folder and waits for the
+/// user. Gives nothing if they close it without choosing.
+#[cfg(not(feature = "ui-test"))]
+async fn ask_for_a_folder(window: &tauri::WebviewWindow) -> Option<std::path::PathBuf> {
+    rfd::AsyncFileDialog::new()
+        .set_title("Choose the project's folder")
+        .set_parent(window)
+        .pick_folder()
+        .await
+        .map(|folder| folder.path().to_owned())
+}
+
+/// The UI tests cannot work the system's folder window. The build made
+/// for them, and only that build, takes the folders from the program that
+/// starts it: one for each time the window would have opened, in turn.
+// The folder window's crate is not used in that build.
+#[cfg(feature = "ui-test")]
+use rfd as _;
+
+#[cfg(feature = "ui-test")]
+#[allow(clippy::unused_async)]
+async fn ask_for_a_folder(_window: &tauri::WebviewWindow) -> Option<std::path::PathBuf> {
+    static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let folders = std::env::var_os("UI_TEST_PROJECT_FOLDERS")?;
+    let turn = ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    std::env::split_paths(&folders).nth(turn)
+}
+
+/// Lets the user choose a folder for a new project. The interface is told
+/// which folder it was, to show it, and cannot name one itself.
+#[tauri::command]
+async fn project_choose_folder(
+    window: tauri::WebviewWindow,
+    chosen: tauri::State<'_, SharedChoice>,
+) -> Result<Option<String>, String> {
+    let Some(folder) = ask_for_a_folder(&window).await else {
+        return Ok(None);
+    };
+    let shown = folder.display().to_string();
+    *chosen
+        .lock()
+        .map_err(|_| "The app lost track of the folder you chose.".to_owned())? = Some(folder);
+    Ok(Some(shown))
+}
+
+/// Makes a project, with this name, of the folder the user chose.
+#[tauri::command]
+fn project_add(
+    name: String,
+    store: tauri::State<'_, SharedStore>,
+    chosen: tauri::State<'_, SharedChoice>,
+    data: tauri::State<'_, DataFolder>,
+) -> Result<Project, String> {
+    with_store(&store, |store| {
+        projects::add_chosen(store, &chosen, &name, &data.0)
+    })
+}
+
+/// Tells the interface which projects there are and which one is open.
+#[tauri::command]
+fn projects_list(store: tauri::State<'_, SharedStore>) -> Result<ProjectList, String> {
+    with_store(&store, projects::list)
+}
+
+/// Remembers which project is open.
+#[tauri::command]
+fn project_open(id: i64, store: tauri::State<'_, SharedStore>) -> Result<(), String> {
+    with_store(&store, |store| store.open_project(id))
+}
+
 /// Tells the interface whether the app can save anything.
 #[tauri::command]
 fn storage_problem(store: tauri::State<'_, SharedStore>) -> Option<String> {
@@ -234,6 +326,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             engine_status,
             storage_problem,
+            projects_list,
+            project_choose_folder,
+            project_add,
+            project_open,
             engine_agents,
             engine_open,
             engine_read,
@@ -241,12 +337,16 @@ pub fn run() {
         ])
         .setup(move |app| {
             // The database is opened before the window can ask for anything.
-            let store = app
+            let data = app
                 .path()
                 .app_data_dir()
-                .map_err(|error| format!("The app has no data folder: {error}."))
+                .map_err(|error| format!("The app has no data folder: {error}."));
+            let store = data
+                .clone()
                 .and_then(|folder| Store::open(&folder.join(DATABASE_FILE)));
             app.manage(SharedStore::new(Mutex::new(store)));
+            app.manage(DataFolder(data.unwrap_or_default()));
+            app.manage(SharedChoice::default());
 
             // The engine keeps its files in the app's own data folder.
             let settings = app

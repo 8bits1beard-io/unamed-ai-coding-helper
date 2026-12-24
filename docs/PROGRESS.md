@@ -17,12 +17,12 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 ## Where things stand
 
 - Stage: 0.3 Projects and storage. Its task list is in `docs/TASKS.md`, written by the agent under the standing rules; the choices behind it are D51. Stage 0.2 is complete and tagged `v0.2.0`, and **the engine passed the gate**; stage 0.1 is tagged `v0.1.0`. Both summaries are below.
-- Done in stage 0.3: T0.3-00 (the task list, D51), T0.3-01 (the database, D52).
+- Done in stage 0.3: T0.3-00 (the task list, D51), T0.3-01 (the database, D52), T0.3-02 (projects in the database, D53).
 - Done in stage 0.2: T0.2-00, T0.2-00a, T0.2-01 (the engine is inside the app, D39), T0.2-02 (the app starts and stops it, D40), T0.2-03 (a wrong engine version is refused, D41), T0.2-04 (the password stays private, D42), T0.2-05 (the stand-in model, D43), T0.2-06 (a prompt and its streamed reply, D44; the engine always starts with an "ask about everything" rule, D45), T0.2-07 (two agents on two models, D46), T0.2-10 (the plain chat screen, D47; Joshua tried it with both real models and both replied, D49), T0.2-08 (the session record, D48), T0.2-11 (the stage summary; the app's version is 0.2.0, D50).
 - **Every trial server must be stopped by the same command that started it, or run on a time limit, so that none is left running** (Joshua, 2026-12-23). The sandbox refuses signals to a process that an earlier command started, and it hides such processes from `pgrep` and `lsof`. For the engine, use `scripts/test-support/test-engine.ts`: its runner stops the engine when the script that started it ends, however it ends, and after five minutes in any case.
 - **The engine's model list fetch stays off** (Joshua, 2026-12-23). Revisit it in stage 0.4, where the spec needs a live list from each connected provider. Do not switch it on before then.
 - **How the interface calls the backend is settled** (Joshua, 2026-12-23): as recorded in D41, through the door Tauri gives the page, without Tauri's JavaScript library.
-- Next: T0.3-02, projects, and on through stage 0.3, under the standing rules above. T0.2-09 has moved to stage 0.4 and the stage tag does not wait for it.
+- Next: T0.3-03, the project sidebar, and on through stage 0.3, under the standing rules above. T0.2-09 has moved to stage 0.4 and the stage tag does not wait for it.
 - When waiting for GitHub, watch the run with a plain `gh` command; if a timer is declined, check again every few minutes (Joshua, 2026-12-23).
 - Engine files (found on 2026-12-23): OpenCode 2.6.6 is published two ways. As npm packages, one per system, `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`, MIT, no install script, about 235 MB and 274 MB unpacked, from `registry.npmjs.org`, which the sandbox already allows. And as files on the GitHub release `v2.6.6` of `anomalyco/opencode`, with SHA-256 checksums, which `github.com` hands on to `release-assets.githubusercontent.com`, an address not on the list. The task list uses the npm packages.
 - State: every task of stage 0.1 is done. The app starts its own engine, shows a plain chat screen with two agents on two models, and can read a session's record.
@@ -42,12 +42,17 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 
 ## Waiting on Joshua
 
-Nothing.
+Nothing blocks the work. Hand checks, for when you have a moment (they hold up nothing):
+
+- The macOS installer of the tag `v0.2.0`: see the log for whether its run produced one. If not, the newest pull request's "Installers" run has a build that is the same or newer.
 
 ## Decisions for Joshua to review
 
 One line for each decision the agent made without waiting (standing rule 2). The detail is in `docs/DECISIONS.md`.
 
+- D53: a project's folder may not be inside another project's folder, or hold one. Stricter than the task list, which only said two projects cannot share a folder.
+- D53: the folder window comes from the crate `rfd` directly, not from Tauri's dialog plugin, which would also bring Tauri's file-system plugin.
+- D53: the interface cannot name a folder; it sends only the project's name, and the backend keeps the folder the user chose.
 - D52: a database file the app cannot safely use is refused and left as it is, and the app says nothing will be saved; it does not move the file aside or start a fresh one.
 - D51: how stage 0.3 is laid out: the app keeps its own copy of each conversation in its database, a project is a name and a folder chosen with the system's folder window, and renaming or removing a project is left out and put in `docs/IDEAS.md`.
 - D50: the app's version is set to the stage's number in the stage's last task, so the build of the tag `v0.2.0` says 0.2.0.
@@ -284,4 +289,6 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-23: T0.3-00. Wrote the task list for stage 0.3 from the spec, the build plan and the trials logged above (D51). No code.
 - 2026-12-23: Pull request 28 (T0.3-00) merged as `00f7f32`. Codex had no findings. Both macOS jobs were cancelled once for lack of a runner and passed on their first re-run. The installer run of the tag `v0.2.0` built the Windows installer; its macOS job was cancelled twice for lack of a runner (the first run and one re-run) and is on its second re-run as this is written.
 - 2026-12-23: T0.3-01. A scratch crate had shown `rusqlite` with SQLite compiled in builds in the sandbox. The Rust tests were written with the code, because they cannot be built without it, so they were not seen to fail; the first build failed on a type mistake in the step counter, fixed. The interface test failed first for want of `src/storage.tsx`. The first full check failed, rightly, on two type errors in that new test. Then `npm run check` passed (217 script tests, 49 Rust unit tests, 19 Rust tests with the real engine) and `npm run build:local` passed. Not known until the GitHub runs: whether SQLite compiles into the app on Windows, and whether the real app opens its database; the new UI test answers the second.
+- 2026-12-23: Pull request 29 (T0.3-01) merged as `f106ec9`. Codex had no findings and all six jobs passed with no re-run. SQLite compiles into the app on Windows, and the real app opened its database on both systems. The installer run of the tag `v0.2.0`: the macOS job was cancelled a third time for lack of a runner and is on its third re-run, the last the rule allows, as this is written.
+- 2026-12-23: T0.3-02. A scratch crate showed what Tauri's dialog plugin would bring: the crate `rfd` and Tauri's file-system plugin. `rfd` is used directly instead (D53). The Rust tests were written with the code, as they cannot be built without it. The lint step failed once, rightly, on a needless clone in a new test. The system's folder window cannot be opened in the sandbox or worked by a UI test, so nothing has shown it working yet; it compiles for both builds.
 
