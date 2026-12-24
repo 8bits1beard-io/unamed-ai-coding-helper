@@ -753,3 +753,79 @@ Decided by the agent under the standing rules. A fault found in the app, not a n
 - **The fix.** The app offers the engine up to three ports. It goes on to the next only when the engine ended at once with that message. A wrong version, an engine that does not answer, or anything slow is reported the first time, as before.
 - **No test was changed.** One was added.
 
+## D67. How a key reaches a provider without entering the engine (2026-12-24, task T0.4-02)
+
+Joshua chose option 1 of D60. The detail below was decided by the agent.
+
+- **The app listens on this machine's own address**, on a port the system picks (`src-tauri/src/outbound.rs`). The engine is told that each provider with a key lives there, under the provider's name, and is given **a pass** in place of a key.
+- **The pass** is 32 random bytes from the system, made new each time the app starts. A request without it is refused before any provider is reached. The engine puts the pass wherever that provider wants its key (an `Authorization` header, a header of the provider's own, the address); the app puts the key in the same place and sends the request on to the provider's real address. The key is read from the keychain for each request, so a removed key stops working at once.
+- **The answer** is passed back piece by piece as it arrives, so replies still appear while they are written.
+- **The key goes only to the address kept for that provider.** A redirect is not followed. No error says the key, the address included where a provider takes the key after a question mark.
+- **What is weaker than ideal, said plainly.** The pass is in the engine's settings file while the app runs, as the engine's settings are a file. A program of the same user that reads it could send requests through the app, and so spend from the user's key, until the app is closed. It could not learn the key. The other places the pass could go are worse: the engine's environment is handed to every command an agent runs (D42). This is on the review list.
+- **A provider could send the key back** in its answer, and the answer goes to the engine. Nothing in the app can prevent that; the provider is the one the user chose.
+- **New dependencies**, both allowed for the app: `ureq` 3.6.0 (MIT or Apache-2.0), with only the feature that uses the operating system's own TLS and its own list of trusted certificates, so no second list of certificates is shipped; and `getrandom` 0.4.4 (MIT or Apache-2.0), which was already in the app through Tauri. `ureq` brings `native-tls`, `der`, `pem-rfc7468`, `base64ct`, `rustls-pki-types`, `ureq-proto`, `utf8-zero` and, by system, `security-framework`, `schannel` and `openssl` with its helpers, all MIT, Apache-2.0 or both. The license check passes. The app's request to a provider uses the system's proxy settings from the environment, as `ureq` does unless told otherwise.
+- **Tests.** Pretend providers inside the tests: the key arrives where the pass was; without the pass nothing is reached; an unknown provider or one with no key is refused; a removed key stops working; the provider's own refusal comes back as it is; a redirect is not followed; an answer in two pieces arrives as two; a body sent in pieces is put together; a provider that is not there gives an error without the key or the pass.
+
+## D68. Providers with a key, the user's own endpoints, and their models (2026-12-24, tasks T0.4-02, T0.4-03, T0.4-04)
+
+Decided by the agent under the standing rules. This is the backend; the screen follows.
+
+- **Two sorts of provider** (`src-tauri/src/providers.rs`). Four well-known ones are built in by name and public address: OpenAI (`https://api.openai.com/v1`), Anthropic (`https://api.anthropic.com/v1`), Google Gemini (`https://generativelanguage.googleapis.com/v1beta/openai`) and OpenRouter (`https://openrouter.ai/api/v1`). Any other OpenAI-compatible endpoint is added by the user with a name, an address and a key (F-PROV-5), and kept in a new table, `endpoints` (layout step 6). Up to fifty.
+- **Every provider is spoken to in the OpenAI-compatible way**, through the app's listener (D67). That is one path to build and test, and all four publish such an interface. Anthropic's own interface is not used; if its OpenAI-compatible one falls short, that is a later task.
+- **None of the four was tried with a real key: there is no key to try with** (T0.4-08 waits for one). The addresses are from the providers' public documentation as the agent knows it. A wrong one shows as an error from that provider when its models are asked for, and is one line to change. This is on the review list.
+- **An address** is `http` or `https`, a host, perhaps a port and a path, and nothing else: no name or password, no question mark, no hash. `http` is allowed because servers on a home network use it; the screen will say that a key sent over `http` is not encrypted on the way.
+- **A key** is kept in the keychain under `provider-` and the provider's name, by the app's own identifier. Space around a pasted key is dropped; one with a space or a line break inside is refused as not copied whole. Removing an endpoint removes its key first.
+- **The screen learns only whether a key is saved.** No command returns a key, and `lib.rs` still never takes one out of its wrapper (an existing source check holds that).
+- **Models are whatever the provider lists when asked** (F-PROV-6): the app asks `<address>/models` itself, with the key, each time. Nothing is kept. Anthropic is asked with its own two headers, the others with `Authorization: Bearer`.
+- **Choosing a model** for an agent works as for local models (D63): the agent must be the app's, the provider must have a key, and it must list that model at that moment. An agent has one choice, from a server or from a provider; a new one replaces the old. The engine is told of the provider at the app's listener with the pass, and is started again.
+- **Saving or removing a key does not restart the engine**: the key is read for each request.
+- **Tests.** Backend, with a list in memory in place of the keychain and pretend providers: the list and its order; a key saved, shown only as present, removed; keys and endpoints that are refused; nothing kept when the keychain fails; the key in no database file; the models exactly as listed, read three times with three different lists; Anthropic's headers; refusals and a provider that is down, without the key in the message; a keyed choice in the engine's settings.
+
+### D68, continued: the Providers screen (2026-12-24)
+
+- A plain section, "Providers", last on the page (`src/providers.tsx`). Each provider is a row: its name and address, and either a field for a key or "A key is saved" with buttons to list its models and to remove the key. The user's own providers have a Remove button. Below is the form for another provider: name, address, key.
+- **A key is typed into a password field, which shows dots, with the browser's own remembering turned off.** The field is emptied the moment the form is sent, before the backend answers. Nothing the screen keeps holds a key; a test reads everything it ever showed.
+- A provider whose address begins with `http` carries a sentence saying the key is not encrypted on its way there.
+- **Models appear when the user asks for them**, one provider at a time, and are asked for again each time. A provider that cannot list them says why in its own row; the others are not touched.
+- Beside each model is one button for each agent, as for local models. The engine starts again on a choice, and both model sections read the choices again whenever it does, so that one does not show what the other replaced.
+- **The stand-in model can now ask for its key before listing its models too**, as a real provider does.
+- **Tests.** Screen, with a pretend backend that takes keys in and never gives one back: ten tests. The real app, in the GitHub runs (`ui-tests/providers.spec.ts`): the four well-known providers and no key; a provider added with a wrong key is refused in the provider's own words and removed; with the right key the page holds no key afterwards, the models are exactly the stand-in's, one answers an agent's message, and the agent gets its own model back. The key there goes into the runner's real keychain.
+
+### D65, continued: back to macos-26 (2026-12-24)
+
+- On `macos-15` no machine took a job three times out of three (pull request 36: both jobs of the first run, and the first re-run of the checks). In the same hour `macos-26` built the installer of the tag `v0.3.0`, and it carried every pull request of stage 0.3 but one job.
+- GitHub's note on the cancelled jobs says macOS arm64 machines as a whole are short, so neither label is safe. Of the two, `macos-26` is the one that has been getting machines. Both workflows are back on it (`2cace01` on pull request 36).
+- So Joshua's request is answered as far as it can be: the most reliably available free Apple Silicon label, on what was seen, is the one the workflows had. Standing rule 6 covers the installer job; a required check that finds no machine is still re-run up to three times.
+
+### D69: signing in with a ChatGPT plan (2026-12-24)
+
+Joshua's answer of 2026-12-24: build the ChatGPT sign-in and the live model list. This is F-PROV-2, and the end of the exception of D38.
+
+- **The sign-in is the engine's own.** The engine offers OpenAI three ways; the app uses the one it calls "Sign in with ChatGPT" (`chatgpt-token-sharing`) and not the two it marks as legacy. The app asks its engine to start it and is given an address at `auth.openai.com`. The user finishes it there, in their own browser. The engine, which listens on this machine for the browser's return, tells the app one word: pending, complete, failed or expired. **The user's password is typed into OpenAI's page and nowhere else, and what the sign-in gives never passes through the app.**
+- **Only the backend talks to the engine about it** (`src-tauri/src/sign_in.rs`). The interface has eight commands that take no address and no name of a sign-in: status, start, state, cancel, open the browser, list the models, choose a model, sign out. The backend keeps the name of the open sign-in itself. The interface is given the address to show and the engine's sentence of instructions, and nothing else.
+- **The address is checked before anything is done with it**: `https`, the host `auth.openai.com` or `chatgpt.com` exactly, no port, no character that could do anything but name a page. Any other address ends the sign-in and the engine is told to drop it. The same check stands in front of the one place the app opens a browser, which hands the address to the system as a single piece (`/usr/bin/open` on macOS, the system's address handler on Windows), never through a shell. The app opens no other address, ever.
+- **The app never asks the engine for what a sign-in holds.** It reads whether OpenAI has a connection, which is a yes or a no. To sign out it tells the engine to forget the connection by the number the engine gave it. The request that would return the contents is never sent; tests hold that.
+- **Where the sign-in is kept: in the engine's own data, in the app's engine folder. This is the choice to look at.** The spec says keys go in the system keychain. A sign-in is not a key the user gave the app: the engine obtains it, renews it by itself, and offers no way to keep it elsewhere. Putting it in the keychain would mean the app reading it out of the engine and feeding it back at every start, which breaks the rule of D38 that the app never reads or copies it, and puts it in the app's hands for no gain. So D38's exception does not end with a move: it stays, as the answer. The folder is the app's own, readable by the user's account only on macOS, and by the user and administrators on Windows. Signing out removes it. *If Joshua wants it in the keychain regardless, that is new work in the app and a change to D38.*
+- **Models.** Signed in, the engine lists OpenAI's models itself (with the list of D64, which is on in the app). The screen shows them when asked, each time anew, and one can be given to an agent, kept the same way as any other choice. The app checks that the engine lists the model at that moment. No model name is in the app's code for this.
+- **Signing out** makes the engine forget the sign-in. An agent that used one of OpenAI's models goes back to its own, and the engine starts again only in that case.
+- **The backend's own request to the engine** (`engine::ask`) now sends `POST` and `DELETE` as well as `GET`, only to paths under `/api/` made of plain characters. It is separate from the interface's way to the engine, which is unchanged.
+- **Tests.** Against a pretend engine: a sign-in that completes and the models that follow (the spec's test), every other ending, cancelling, an address that is not OpenAI's in nine forms, an engine that offers nothing or refuses, signing out, and that nothing a far too talkative engine says comes back from any function. Against the real engine: the sign-in is offered, starts with an address at `auth.openai.com`, is pending, and is gone once cancelled. Screen: nine tests, among them that a failed sign-in leaves everything as it was and says why, and that the screen has no field at all. Real app, in the GitHub runs: the section, a sign-in started and cancelled; the address is never opened.
+- **Not tested, and it cannot be here:** a real sign-in from start to finish. Nobody may sign in for Joshua. Whether the engine's way works with his plan, what the models are then called, and whether a prompt is answered, is his hand check. What is known: in stage 0.2 Joshua signed the engine in with his plan by a command of the engine's, outside the app, and both agents answered (D49). What is new and untried is starting that sign-in from the app.
+
+### D70: faster rules (2026-12-24, Joshua)
+
+Joshua's decision, recorded as standing rule 7 at the top of `docs/PROGRESS.md`:
+
+1. Up to three related tasks in one pull request.
+2. A pull request is merged when "Checks on Windows" and "Secret scan" pass and `npm run check` passed on Joshua's Mac. "Checks on macOS" is no longer required and is not waited for. Joshua removed it from the required checks himself.
+3. Codex is waited for at most ten minutes. Its findings, late or not, are the first item of the next pull request.
+4. Installers are built on stage tags only. `.github/workflows/installers.yml` no longer runs on pull requests.
+5. The demonstrations in which a check is broken on purpose to show that it fails are stopped. Tests are still written for every feature.
+6. Before a stage tag, "Checks on macOS" must have passed on the commit being tagged, and every open Codex finding must be fixed or listed.
+
+What follows from it, so that nobody is surprised:
+
+- The UI tests on macOS and the real macOS keychain are seen at the latest before the tag, no longer on every pull request. The local run covers everything else on macOS. A macOS job that does run and fails is still a failure to fix.
+- An installer that does not build is found at the tag, not before. If one fails there, it is fixed and the tag is made again on the fixed commit only with Joshua's word, since moving a pushed tag is his to decide.
+- The build plan still describes one task for each pull request, the demonstrations, and installers on every pull request. Only Joshua edits it; what should change is in `docs/pending/build-plan.md`.
+- Joshua on D69: the sign-in stays in the engine's own data, and the two fixed model names stay until a model is chosen.

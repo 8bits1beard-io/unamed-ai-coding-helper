@@ -11,9 +11,12 @@ pub mod engine;
 pub mod local;
 pub mod models;
 pub mod notes;
+pub mod outbound;
 pub mod projects;
+pub mod providers;
 pub mod relay;
 pub mod secrets;
+pub mod sign_in;
 pub mod store;
 pub mod turns;
 
@@ -304,6 +307,34 @@ fn notes_save(
 /// be started again when a choice changes.
 struct BaseSettings(Result<EngineSettings, String>);
 
+/// Everything needed to start the engine again with other settings.
+struct Restarting {
+    engine: SharedEngine,
+    agents: SharedAgents,
+    relay: SharedRelay,
+    base: BaseSettings,
+}
+
+type SharedRestarting = Arc<Restarting>;
+
+impl Restarting {
+    /// Whether the engine could be started again now. Asked before a
+    /// change is saved, so that a change the app has to refuse is not
+    /// kept and then met again at the next start.
+    fn ready(&self) -> Result<(), String> {
+        let state = self
+            .engine
+            .lock()
+            .map_err(|_| "The app lost track of the engine.".to_owned())?;
+        restart_problem(&state).map_or(Ok(()), Err)
+    }
+
+    /// Stops the engine and starts it again with these settings.
+    fn with(&self, settings: Result<EngineSettings, String>) -> Result<(), String> {
+        restart_engine(&self.engine, &self.agents, &self.relay, settings)
+    }
+}
+
 /// The engine's settings with the user's choices of models put in.
 fn settings_with_choices(
     base: &Result<EngineSettings, String>,
@@ -313,6 +344,84 @@ fn settings_with_choices(
         settings.local_providers = models::apply(&mut settings.agents, choices);
         settings
     })
+}
+
+/// The app's way out to providers that take a key, and where their keys
+/// are kept (decisions D60 and D67).
+struct KeyedState {
+    /// The app's own listener, or why it could not be started.
+    outbound: Result<outbound::Outbound, String>,
+    vault: Arc<dyn providers::Vault>,
+    /// How the app itself asks a provider for its list of models.
+    agent: ureq::Agent,
+}
+
+type SharedKeyed = Arc<KeyedState>;
+
+impl KeyedState {
+    fn new(vault: Arc<dyn providers::Vault>) -> Self {
+        let keys = Arc::clone(&vault);
+        Self {
+            outbound: outbound::Outbound::start(Arc::new(move |provider: &str| {
+                keys.find(&providers::key_name(provider))
+            })),
+            vault,
+            agent: outbound::agent(),
+        }
+    }
+}
+
+/// The engine's settings with every choice the user has made put in: the
+/// models from servers on their own machines, and the models from
+/// providers with a key. The app's listener is told the providers there
+/// are now.
+fn settings_now(
+    base: &Result<EngineSettings, String>,
+    store: &Store,
+    keyed: &KeyedState,
+) -> Result<EngineSettings, String> {
+    let agents = engine::app_agents();
+    let mut settings = settings_with_choices(base, &models::choices_for(store, &agents))?;
+    // A model of OpenAI's, chosen after signing in with a ChatGPT plan.
+    models::apply_engines_own(
+        &mut settings.agents,
+        &models::keyed_for(store, &agents),
+        sign_in::OPENAI,
+    );
+    if let Ok(outbound) = &keyed.outbound {
+        let reached = providers::all(store)?;
+        outbound.set_routes(
+            reached
+                .iter()
+                .map(|provider| (provider.id.clone(), provider.address.clone())),
+        );
+        let listened: Vec<models::Listened> = reached
+            .into_iter()
+            .map(|provider| models::Listened {
+                base: outbound.address_of(&provider.id),
+                id: provider.id,
+                name: provider.name,
+            })
+            .collect();
+        settings.local_providers.extend(models::apply_keyed(
+            &mut settings.agents,
+            &models::keyed_for(store, &agents),
+            &listened,
+            outbound.pass(),
+        ));
+    }
+    Ok(settings)
+}
+
+/// Why the engine cannot be started again now, if it cannot.
+fn restart_problem(state: &EngineState) -> Option<String> {
+    match state {
+        EngineState::Starting => {
+            Some("The engine is still starting. Try again in a moment.".to_owned())
+        }
+        EngineState::Stopped => Some("The app is closing.".to_owned()),
+        EngineState::Running(_) | EngineState::Failed(_) => None,
+    }
 }
 
 /// Stops the engine and starts it again with other settings. Open
@@ -329,12 +438,8 @@ fn restart_engine(
         let mut state = engine
             .lock()
             .map_err(|_| "The app lost track of the engine.".to_owned())?;
-        match *state {
-            EngineState::Starting => {
-                return Err("The engine is still starting. Try again in a moment.".to_owned())
-            }
-            EngineState::Stopped => return Err("The app is closing.".to_owned()),
-            EngineState::Running(_) | EngineState::Failed(_) => {}
+        if let Some(problem) = restart_problem(&state) {
+            return Err(problem);
         }
         std::mem::replace(&mut *state, EngineState::Starting)
     };
@@ -355,6 +460,7 @@ fn model_choices(store: tauri::State<'_, SharedStore>) -> Result<models::Choices
     with_store(&store, |store| {
         Ok(models::Choices {
             choices: models::choices_for(store, &agents),
+            keyed: models::keyed_for(store, &agents),
             agents: agents.iter().map(|agent| agent.name.clone()).collect(),
         })
     })
@@ -369,35 +475,476 @@ async fn agent_model_choose(
     agent: String,
     chosen: Option<(String, String)>,
     store: tauri::State<'_, SharedStore>,
-    engine: tauri::State<'_, SharedEngine>,
-    agents: tauri::State<'_, SharedAgents>,
-    relay: tauri::State<'_, SharedRelay>,
-    base: tauri::State<'_, BaseSettings>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
 ) -> Result<(), String> {
-    let (store, engine, agents, relay) = (
+    let (store, restarting, keyed) = (
         Arc::clone(&store),
-        Arc::clone(&engine),
-        Arc::clone(&agents),
-        Arc::clone(&relay),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
     );
-    let base = base.0.clone();
     while_asking_servers(move || {
+        restarting.ready()?;
         let known = engine::app_agents();
-        let choices = with_store(&store, |store| {
+        let settings = with_store(&store, |store| {
             match &chosen {
                 Some((address, model)) => {
                     models::pick(store, &known, &agent, address, model, SERVER_LIMIT)?;
                 }
                 None => store.forget_model(&agent)?,
             }
-            Ok(models::choices_for(store, &known))
+            Ok(settings_now(&restarting.base.0, store, &keyed))
         })?;
-        restart_engine(
-            &engine,
-            &agents,
-            &relay,
-            settings_with_choices(&base, &choices),
-        )
+        restarting.with(settings)
+    })
+    .await
+}
+
+/// The providers that take a key, and whether each has one saved
+/// (features F-PROV-1 and F-PROV-5). No key is in the answer.
+#[tauri::command]
+async fn providers_list(
+    store: tauri::State<'_, SharedStore>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<Vec<providers::Provider>, String> {
+    let (store, keyed) = (Arc::clone(&store), Arc::clone(&keyed));
+    while_asking_servers(move || {
+        with_store(&store, |store| {
+            providers::listed(store, keyed.vault.as_ref())
+        })
+    })
+    .await
+}
+
+/// Saves the key the user pasted for a provider, in the keychain. It is
+/// used from the next request on; the engine is not started again.
+#[tauri::command]
+async fn provider_key_save(
+    provider: String,
+    key: String,
+    store: tauri::State<'_, SharedStore>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, keyed) = (Arc::clone(&store), Arc::clone(&keyed));
+    while_asking_servers(move || {
+        with_store(&store, |store| {
+            providers::save_key(store, keyed.vault.as_ref(), &provider, key)
+        })
+    })
+    .await
+}
+
+/// Removes a provider's key from the keychain. It stops working at once.
+#[tauri::command]
+async fn provider_key_remove(
+    provider: String,
+    store: tauri::State<'_, SharedStore>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, keyed) = (Arc::clone(&store), Arc::clone(&keyed));
+    while_asking_servers(move || {
+        with_store(&store, |store| {
+            providers::remove_key(store, keyed.vault.as_ref(), &provider)
+        })
+    })
+    .await
+}
+
+/// What the app's listener needs to know after the providers changed.
+fn tell_the_listener(store: &Store, keyed: &KeyedState) -> Result<(), String> {
+    if let Ok(outbound) = &keyed.outbound {
+        outbound.set_routes(
+            providers::all(store)?
+                .into_iter()
+                .map(|provider| (provider.id, provider.address)),
+        );
+    }
+    Ok(())
+}
+
+/// Adds an OpenAI-compatible endpoint of the user's own: a name, an
+/// address and a key (feature F-PROV-5).
+#[tauri::command]
+async fn provider_add(
+    name: String,
+    address: String,
+    key: String,
+    store: tauri::State<'_, SharedStore>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, keyed) = (Arc::clone(&store), Arc::clone(&keyed));
+    while_asking_servers(move || {
+        with_store(&store, |store| {
+            providers::add_endpoint(store, keyed.vault.as_ref(), &name, &address, key)?;
+            tell_the_listener(store, &keyed)
+        })
+    })
+    .await
+}
+
+/// Removes an endpoint the user added, with its key. An agent that used
+/// one of its models goes back to its own, and the engine is then started
+/// again.
+#[tauri::command]
+async fn provider_remove(
+    endpoint: i64,
+    store: tauri::State<'_, SharedStore>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, restarting, keyed) = (
+        Arc::clone(&store),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
+    );
+    while_asking_servers(move || {
+        restarting.ready()?;
+        let settings = with_store(&store, |store| {
+            let removed = providers::remove_endpoint(store, keyed.vault.as_ref(), endpoint)?;
+            tell_the_listener(store, &keyed)?;
+            let mut was_used = false;
+            for choice in models::keyed_for(store, &engine::app_agents()) {
+                if choice.provider == removed {
+                    store.forget_model(&choice.agent)?;
+                    was_used = true;
+                }
+            }
+            Ok(was_used.then(|| settings_now(&restarting.base.0, store, &keyed)))
+        })?;
+        match settings {
+            Some(settings) => restarting.with(settings),
+            None => Ok(()),
+        }
+    })
+    .await
+}
+
+/// A provider and its key, for a request the app makes itself.
+fn provider_and_key(
+    store: &SharedStore,
+    keyed: &KeyedState,
+    provider: &str,
+) -> Result<(providers::Reached, secrets::Credential), String> {
+    let reached = with_store(store, |store| providers::one(store, provider))?;
+    let key = keyed
+        .vault
+        .find(&providers::key_name(&reached.id))?
+        .ok_or_else(|| format!("Save a key for {} first.", reached.name))?;
+    Ok((reached, key))
+}
+
+/// The models a provider lists now, asked with the user's key (feature
+/// F-PROV-6). Nothing is kept: the list is the provider's own each time.
+#[tauri::command]
+async fn provider_models(
+    provider: String,
+    store: tauri::State<'_, SharedStore>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<Vec<String>, String> {
+    let (store, keyed) = (Arc::clone(&store), Arc::clone(&keyed));
+    while_asking_servers(move || {
+        let (reached, key) = provider_and_key(&store, &keyed, &provider)?;
+        providers::models_of(&keyed.agent, &reached, &key)
+    })
+    .await
+}
+
+/// Gives an agent a model of a provider with a key and starts the engine
+/// again with it. The agent must be one of the app's, the provider must
+/// have a key, and it must list that model now.
+#[tauri::command]
+async fn agent_model_choose_keyed(
+    agent: String,
+    provider: String,
+    model: String,
+    store: tauri::State<'_, SharedStore>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, restarting, keyed) = (
+        Arc::clone(&store),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
+    );
+    while_asking_servers(move || {
+        if !engine::app_agents().iter().any(|known| known.name == agent) {
+            return Err("There is no such agent.".to_owned());
+        }
+        if let Err(problem) = &keyed.outbound {
+            return Err(format!(
+                "The app cannot reach providers with a key: {problem}."
+            ));
+        }
+        let (reached, key) = provider_and_key(&store, &keyed, &provider)?;
+        let listed = providers::models_of(&keyed.agent, &reached, &key)?;
+        if !listed.contains(&model) {
+            return Err(format!(
+                "{} does not list that model any more. Look again and choose one it lists.",
+                reached.name
+            ));
+        }
+        restarting.ready()?;
+        let settings = with_store(&store, |store| {
+            store.choose_keyed(&agent, &reached.id, &model)?;
+            Ok(settings_now(&restarting.base.0, store, &keyed))
+        })?;
+        restarting.with(settings)
+    })
+    .await
+}
+
+/// Where the running engine is and its password, for the backend's own
+/// requests to it.
+fn engine_access(engine: &SharedEngine) -> Result<(u16, engine::Secret), String> {
+    match engine.lock() {
+        Ok(state) => match &*state {
+            EngineState::Running(engine) => Ok(engine.access()),
+            EngineState::Starting => {
+                Err("The engine is still starting. Try again in a moment.".to_owned())
+            }
+            _ => Err("The engine is not running.".to_owned()),
+        },
+        Err(_) => Err("The app lost track of the engine.".to_owned()),
+    }
+}
+
+/// Does `work` with a way to ask the running engine, away from the
+/// threads that serve the window.
+async fn with_the_engine<T: Send + 'static>(
+    engine: &SharedEngine,
+    work: impl FnOnce(sign_in::Ask<'_>) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let (port, password) = engine_access(engine)?;
+    while_asking_servers(move || {
+        work(&|method, path, body| engine::ask(port, &password, method, path, body))
+    })
+    .await
+}
+
+/// The ChatGPT sign-in that was started and has not ended, if there is
+/// one. Kept here so that the interface never has to name it.
+type SharedSignIn = Arc<Mutex<Option<sign_in::Attempt>>>;
+
+fn sign_in_now(kept: &SharedSignIn) -> Result<Option<sign_in::Attempt>, String> {
+    kept.lock()
+        .map(|kept| kept.clone())
+        .map_err(|_| "The app lost track of the sign-in.".to_owned())
+}
+
+fn keep_sign_in(kept: &SharedSignIn, attempt: Option<sign_in::Attempt>) {
+    if let Ok(mut kept) = kept.lock() {
+        *kept = attempt;
+    }
+}
+
+/// Whether the user is signed in with a ChatGPT plan (feature F-PROV-2).
+/// One word: the app learns nothing else about the sign-in.
+#[tauri::command]
+async fn chatgpt_status(engine: tauri::State<'_, SharedEngine>) -> Result<bool, String> {
+    with_the_engine(&engine, sign_in::signed_in).await
+}
+
+/// What the interface is told of a sign-in that was started.
+#[derive(Debug, Clone, serde::Serialize)]
+struct SignInShown {
+    /// OpenAI's page for the user's browser.
+    address: String,
+    instructions: String,
+}
+
+/// Starts the engine's own sign-in with a ChatGPT plan. One that was
+/// already open is dropped first.
+#[tauri::command]
+async fn chatgpt_sign_in(
+    engine: tauri::State<'_, SharedEngine>,
+    kept: tauri::State<'_, SharedSignIn>,
+) -> Result<SignInShown, String> {
+    let earlier = sign_in_now(&kept)?;
+    let kept = Arc::clone(&kept);
+    with_the_engine(&engine, move |ask| {
+        if let Some(earlier) = earlier {
+            sign_in::cancel(ask, &earlier.id)?;
+        }
+        keep_sign_in(&kept, None);
+        let attempt = sign_in::start(ask)?;
+        let shown = SignInShown {
+            address: attempt.address.clone(),
+            instructions: attempt.instructions.clone(),
+        };
+        keep_sign_in(&kept, Some(attempt));
+        Ok(shown)
+    })
+    .await
+}
+
+/// How the sign-in stands, for the interface.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+struct SignInProgress {
+    /// "none", "pending", "complete" or "ended".
+    state: &'static str,
+    /// Why it ended without a sign-in.
+    reason: Option<String>,
+}
+
+fn progress_of(state: Option<sign_in::State>) -> SignInProgress {
+    let (state, reason) = match state {
+        None => ("none", None),
+        Some(sign_in::State::Pending) => ("pending", None),
+        Some(sign_in::State::Complete) => ("complete", None),
+        Some(sign_in::State::Ended(reason)) => ("ended", Some(reason)),
+    };
+    SignInProgress { state, reason }
+}
+
+/// Asks the engine how the sign-in stands. Once it has ended, either way,
+/// the app forgets it.
+#[tauri::command]
+async fn chatgpt_sign_in_state(
+    engine: tauri::State<'_, SharedEngine>,
+    kept: tauri::State<'_, SharedSignIn>,
+) -> Result<SignInProgress, String> {
+    let Some(attempt) = sign_in_now(&kept)? else {
+        return Ok(progress_of(None));
+    };
+    let kept = Arc::clone(&kept);
+    with_the_engine(&engine, move |ask| {
+        let state = sign_in::state(ask, &attempt.id)?;
+        if state != sign_in::State::Pending {
+            keep_sign_in(&kept, None);
+        }
+        Ok(progress_of(Some(state)))
+    })
+    .await
+}
+
+/// Drops the sign-in that is open, if one is. The app is then as it was.
+#[tauri::command]
+async fn chatgpt_sign_in_cancel(
+    engine: tauri::State<'_, SharedEngine>,
+    kept: tauri::State<'_, SharedSignIn>,
+) -> Result<(), String> {
+    let Some(attempt) = sign_in_now(&kept)? else {
+        return Ok(());
+    };
+    keep_sign_in(&kept, None);
+    with_the_engine(&engine, move |ask| sign_in::cancel(ask, &attempt.id)).await
+}
+
+/// Opens an address in the user's own browser. Only one of OpenAI's
+/// sign-in pages is ever opened, and the address is handed to the system
+/// as one piece, never through a shell.
+fn open_in_browser(address: &str) -> Result<(), String> {
+    if !sign_in::is_a_sign_in_page(address) {
+        return Err("The app opens only OpenAI's sign-in page.".to_owned());
+    }
+    let mut command = if cfg!(target_os = "macos") {
+        let mut command = std::process::Command::new("/usr/bin/open");
+        command.arg(address);
+        command
+    } else if cfg!(windows) {
+        let mut command = std::process::Command::new("rundll32");
+        command.args(["url.dll,FileProtocolHandler", address]);
+        command
+    } else {
+        return Err("Copy the address into your browser.".to_owned());
+    };
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| {
+            format!("The browser could not be opened: {error}. Copy the address into it.")
+        })
+}
+
+/// Opens the page of the sign-in that is open in the user's browser. The
+/// interface names no address: the one the engine gave is used.
+#[tauri::command]
+fn chatgpt_open_browser(kept: tauri::State<'_, SharedSignIn>) -> Result<(), String> {
+    match sign_in_now(&kept)? {
+        Some(attempt) => open_in_browser(&attempt.address),
+        None => Err("There is no sign-in open. Start it again.".to_owned()),
+    }
+}
+
+/// The OpenAI models the engine lists now. None until the user is signed
+/// in.
+#[tauri::command]
+async fn chatgpt_models(engine: tauri::State<'_, SharedEngine>) -> Result<Vec<String>, String> {
+    with_the_engine(&engine, sign_in::models).await
+}
+
+/// Gives an agent one of OpenAI's models and starts the engine again
+/// with it. The agent must be one of the app's, and the engine must list
+/// that model now, which it does only while the user is signed in.
+#[tauri::command]
+async fn agent_model_choose_chatgpt(
+    agent: String,
+    model: String,
+    store: tauri::State<'_, SharedStore>,
+    engine: tauri::State<'_, SharedEngine>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    if !engine::app_agents().iter().any(|known| known.name == agent) {
+        return Err("There is no such agent.".to_owned());
+    }
+    let (store, restarting, keyed) = (
+        Arc::clone(&store),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
+    );
+    with_the_engine(&engine, move |ask| {
+        if !sign_in::models(ask)?.contains(&model) {
+            return Err(
+                "OpenAI does not list that model for you now. Look again and choose one it lists."
+                    .to_owned(),
+            );
+        }
+        restarting.ready()?;
+        let settings = with_store(&store, |store| {
+            store.choose_keyed(&agent, sign_in::OPENAI, &model)?;
+            Ok(settings_now(&restarting.base.0, store, &keyed))
+        })?;
+        restarting.with(settings)
+    })
+    .await
+}
+
+/// Signs out of the ChatGPT plan: the engine forgets the sign-in. An
+/// agent that used one of OpenAI's models goes back to its own, and the
+/// engine is then started again.
+#[tauri::command]
+async fn chatgpt_sign_out(
+    store: tauri::State<'_, SharedStore>,
+    engine: tauri::State<'_, SharedEngine>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, restarting, keyed) = (
+        Arc::clone(&store),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
+    );
+    with_the_engine(&engine, move |ask| {
+        restarting.ready()?;
+        sign_in::sign_out(ask)?;
+        let settings = with_store(&store, |store| {
+            let mut was_used = false;
+            for choice in models::keyed_for(store, &engine::app_agents()) {
+                if choice.provider == sign_in::OPENAI {
+                    store.forget_model(&choice.agent)?;
+                    was_used = true;
+                }
+            }
+            Ok(was_used.then(|| settings_now(&restarting.base.0, store, &keyed)))
+        })?;
+        match settings {
+            Some(settings) => restarting.with(settings),
+            None => Ok(()),
+        }
     })
     .await
 }
@@ -551,6 +1098,7 @@ pub fn run() {
     let agents_at_setup = Arc::clone(&shared_agents);
     let shared_relay = SharedRelay::default();
     let relay_at_exit = Arc::clone(&shared_relay);
+    let relay_at_setup = Arc::clone(&shared_relay);
 
     // The UI tests control the app through this driver. It listens on a
     // local port, so it is built in only when asked for (see `ui-test` in
@@ -562,6 +1110,7 @@ pub fn run() {
         .manage(Arc::clone(&shared_engine))
         .manage(Arc::clone(&shared_relay))
         .manage(shared_agents)
+        .manage(SharedSignIn::default())
         .invoke_handler(tauri::generate_handler![
             engine_status,
             storage_problem,
@@ -578,6 +1127,21 @@ pub fn run() {
             claude_code_status,
             model_choices,
             agent_model_choose,
+            providers_list,
+            provider_key_save,
+            provider_key_remove,
+            provider_add,
+            provider_remove,
+            provider_models,
+            agent_model_choose_keyed,
+            chatgpt_status,
+            chatgpt_sign_in,
+            chatgpt_sign_in_state,
+            chatgpt_sign_in_cancel,
+            chatgpt_open_browser,
+            chatgpt_models,
+            agent_model_choose_chatgpt,
+            chatgpt_sign_out,
             local_servers,
             local_server_add,
             local_server_remove,
@@ -604,13 +1168,13 @@ pub fn run() {
                 }
                 Err(_) => (store, None),
             };
-            // The models the user chose for the agents, read before the
-            // engine's settings are written.
-            let choices = store
-                .as_ref()
-                .map(|store| models::choices_for(store, &engine::app_agents()))
-                .unwrap_or_default();
-            app.manage(SharedStore::new(Mutex::new(store)));
+            // Keys are kept in the system's keychain, under the app's own
+            // identifier.
+            let keyed: SharedKeyed = Arc::new(KeyedState::new(Arc::new(secrets::Keychain::new(
+                &app.config().identifier,
+            ))));
+            app.manage(Arc::clone(&keyed));
+
             // Kept until the app ends.
             app.manage(running);
             app.manage(DataFolder(data.unwrap_or_default()));
@@ -634,10 +1198,20 @@ pub fn run() {
                 });
 
             // An agent the user chose a model for gets that model, and
-            // the engine is told of the server it comes from.
+            // the engine is told where it comes from. The choices are
+            // read before the engine's settings are written.
             let base = settings;
-            let settings = settings_with_choices(&base, &choices);
-            app.manage(BaseSettings(base));
+            let settings = match &store {
+                Ok(store) => settings_now(&base, store, &keyed),
+                Err(_) => base.clone(),
+            };
+            app.manage(SharedRestarting::new(Restarting {
+                engine: Arc::clone(&shared_engine),
+                agents: Arc::clone(&agents_at_setup),
+                relay: Arc::clone(&relay_at_setup),
+                base: BaseSettings(base),
+            }));
+            app.manage(SharedStore::new(Mutex::new(store)));
 
             if let (Ok(settings), Ok(mut agents)) = (&settings, agents_at_setup.lock()) {
                 agents.clone_from(&settings.agents);
@@ -819,6 +1393,128 @@ mod tests {
             settings_with_choices(&Err("no folder".to_owned()), &[]).unwrap_err(),
             "no folder"
         );
+    }
+
+    #[test]
+    fn the_settings_hold_a_model_from_a_provider_with_a_key_at_the_apps_own_address() {
+        use super::{settings_now, EngineSettings, KeyedState};
+        use crate::engine::{app_agents, LocalProvider};
+        use crate::providers::tests::{Memory, Place};
+        use std::sync::Arc;
+        let place = Place::new("settings-now");
+        let store = place.store();
+        let keyed = KeyedState::new(Arc::new(Memory::default()));
+        let base = Ok(EngineSettings {
+            supervisor: "supervisor".into(),
+            program: "program".into(),
+            home: "home".into(),
+            pretend_user_home: None,
+            agents: app_agents(),
+            test_provider: None,
+            local_providers: Vec::new(),
+            fetch_catalogue: false,
+        });
+        let second = app_agents()[1].name.clone();
+
+        // With no choice the settings are the app's own.
+        let plain = settings_now(&base, &store, &keyed).expect("settings");
+        assert_eq!(plain.agents, app_agents());
+        assert!(plain.local_providers.is_empty());
+
+        store
+            .choose_keyed(&second, "key-openai", "some-model")
+            .expect("kept");
+        let settings = settings_now(&base, &store, &keyed).expect("settings");
+
+        let outbound = keyed.outbound.as_ref().expect("the app listens");
+        assert_eq!(settings.agents[0], app_agents()[0]);
+        assert_eq!(settings.agents[1].model, "key-openai/some-model");
+        assert_eq!(
+            settings.local_providers,
+            [LocalProvider {
+                id: "key-openai".to_owned(),
+                name: "OpenAI".to_owned(),
+                base: outbound.address_of("key-openai"),
+                models: vec!["some-model".to_owned()],
+                pass: Some(outbound.pass().to_owned()),
+            }]
+        );
+
+        // A choice whose provider is no longer there changes nothing.
+        store
+            .choose_keyed(&second, "key-endpoint-41", "some-model")
+            .expect("kept");
+        let gone = settings_now(&base, &store, &keyed).expect("settings");
+        assert_eq!(gone.agents, app_agents());
+        assert!(gone.local_providers.is_empty());
+    }
+
+    #[test]
+    fn only_openais_sign_in_page_is_ever_opened_in_the_browser() {
+        // None of these reaches the system: each is refused first.
+        for address in [
+            "",
+            "https://example.com/",
+            "http://auth.openai.com/authorize",
+            "file:///Applications/Calculator.app",
+            "https://auth.openai.com/a b",
+            "-a Calculator",
+            "https://auth.openai.com.example.com/",
+        ] {
+            assert_eq!(
+                super::open_in_browser(address),
+                Err("The app opens only OpenAI's sign-in page.".to_owned()),
+                "{address}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_progress_of_a_sign_in_is_one_of_four_words() {
+        use super::{progress_of, sign_in::State};
+        assert_eq!(progress_of(None).state, "none");
+        assert_eq!(progress_of(Some(State::Pending)).state, "pending");
+        assert_eq!(progress_of(Some(State::Complete)).state, "complete");
+        let ended = progress_of(Some(State::Ended("It ran out of time.".to_owned())));
+        assert_eq!(ended.state, "ended");
+        assert_eq!(ended.reason.as_deref(), Some("It ran out of time."));
+        // Nothing else is in what the interface is given.
+        let shown = serde_json::to_value(&ended).expect("JSON");
+        assert_eq!(shown.as_object().expect("an object").len(), 2);
+    }
+
+    #[test]
+    fn a_change_that_needs_a_restart_is_refused_before_it_is_saved_while_the_engine_starts() {
+        use super::{
+            restart_problem, BaseSettings, EngineState, Restarting, SharedAgents, SharedRelay,
+        };
+        assert_eq!(
+            restart_problem(&EngineState::Starting).as_deref(),
+            Some("The engine is still starting. Try again in a moment.")
+        );
+        assert_eq!(
+            restart_problem(&EngineState::Stopped).as_deref(),
+            Some("The app is closing.")
+        );
+        // An engine that failed can be started again with other settings.
+        assert_eq!(
+            restart_problem(&EngineState::Failed("it broke".to_owned())),
+            None
+        );
+
+        // What the commands ask before they save anything.
+        let restarting = Restarting {
+            engine: SharedEngine::default(),
+            agents: SharedAgents::default(),
+            relay: SharedRelay::default(),
+            base: BaseSettings(Err("no engine in this test".to_owned())),
+        };
+        assert_eq!(
+            restarting.ready(),
+            Err("The engine is still starting. Try again in a moment.".to_owned())
+        );
+        *restarting.engine.lock().expect("the state") = EngineState::Failed("it broke".to_owned());
+        assert_eq!(restarting.ready(), Ok(()));
     }
 
     #[test]

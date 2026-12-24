@@ -142,6 +142,22 @@ export function startStandIn(options: StandInOptions = {}): Promise<StandIn> {
         // The stand-in's address ends in /v1; the lists are beside it.
         request.url === LIST_PATHS[options.listAs]
       ) {
+        // A provider that asks for a key asks for it here too.
+        if (
+          options.key !== undefined &&
+          request.headers.authorization !== `Bearer ${options.key}`
+        ) {
+          refused += 1;
+          response.writeHead(401, { "content-type": "application/json" });
+          response.end(
+            JSON.stringify({
+              error: {
+                message: `${STAND_IN_MARKER}: the key is missing or wrong`,
+              },
+            }),
+          );
+          return;
+        }
         response.writeHead(200, { "content-type": "application/json" });
         response.end(
           JSON.stringify(

@@ -13,7 +13,14 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 3. If something needs Joshua (a protected-file change, a new network address, a sign-in, a command needing approval, money), write it under "Waiting on Joshua", then carry on with every task that does not depend on it. Stop only when nothing at all can proceed.
 4. Joshua's hands-on checks (trying a screen, installing a build) never block a task or a tag.
 5. Dependabot: fix any high-severity alert in something that ships in the app, as a normal task. List the rest in this file, under "Dependabot alerts".
-6. "Installer for macOS" being cancelled because no machine took it never blocks a merge or a tag. Note it and move on (Joshua, 2026-12-24). The three required checks still must pass.
+6. "Installer for macOS" being cancelled because no machine took it never blocks a merge or a tag. Note it and move on (Joshua, 2026-12-24).
+7. **Faster rules (Joshua, 2026-12-24).** They replace anything earlier that says otherwise, in this file or in the build plan (see `docs/pending/build-plan.md`):
+   1. Group work: up to three related tasks in one pull request, not one each.
+   2. Merge when "Checks on Windows" and "Secret scan" pass and the local `npm run check` passed on this Mac. "Checks on macOS" is no longer required and is not waited for.
+   3. Codex: wait at most ten minutes for its review. If it has not arrived, merge. Any findings, late or not, are the first item of the next pull request.
+   4. Installers are built on stage tags only, not on every pull request.
+   5. No more "break it on purpose to show the check fails" demonstrations. Tests are still written for every feature; that does not change.
+   6. Before a stage tag: "Checks on macOS" must have passed on the commit being tagged, and every open Codex finding must be fixed or listed.
 
 ## Where things stand
 
@@ -35,7 +42,7 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 - **Guard findings that branch protection or the sandbox already cover** (Joshua, 2026-12-22, D36): answer the finding with that reason, list it under "Needs Joshua's review", and save the fix as a file in `docs/pending/`. Do not ask Joshua to apply each one as it comes.
 - **Waiting for Joshua's next batch of protected-file changes:** `docs/pending/build-plan.md`, a note on what the build plan should lose from stage 0.2 (D38). No saved guard fix is waiting; the one of 2026-12-22 was applied on 2026-12-23.
 - **Order after Joshua changes a protected file** (his instruction of 2026-12-22; it applies every time): the sandbox refuses writes to the nine protected files, and that includes git writing them during a checkout. So after such a pull request merges, do not run `git checkout main` while the local `main` is behind. First run `git fetch origin main:main`, which moves the local `main` without touching any file, and only then switch to it.
-- If GitHub cancels a job because no machine picked it up, that is a fault at GitHub, not a failing check (Joshua, 2026-12-21). Run the job again, up to three times, and note each time in the log below. If it still has not run after three tries, stop and tell Joshua. Since 2026-12-24 this no longer holds for "Installer for macOS": see standing rule 6. Both workflows now run their macOS jobs on `macos-15` (D65).
+- If GitHub cancels a job because no machine picked it up, that is a fault at GitHub, not a failing check (Joshua, 2026-12-21). Run the job again, up to three times, and note each time in the log below. If it still has not run after three tries, stop and tell Joshua. Since 2026-12-24 this no longer holds for "Installer for macOS": see standing rule 6. `macos-15` was tried on 2026-12-24 and was worse; both workflows are on `macos-26` (D65).
 - UI tests: `npm run test:ui`, in the GitHub runs only (D36). It opens the app's window, which the sandbox does not allow. It is not part of `npm run check`.
 - Branch protection is on for `main` (see below). A pull request merges only when "Checks on macOS", "Checks on Windows" and "Secret scan" all pass on its final commit and its branch is up to date with `main`.
 - Before every commit: `npm run check`. It runs format, lint, typecheck, the header check, the license check and test for the interface and the Rust backend.
@@ -53,6 +60,8 @@ Nothing blocks the work.
 
 Hand checks, for when you have a moment (they hold up nothing):
 
+- ChatGPT plan (D69): in a build with T0.4-06, press "Sign in with ChatGPT", finish in your browser, list OpenAI's models, give one to an agent and send a message. Nobody else can try this.
+
 - Local models with the real programs: with Ollama or LM Studio running on your Mac, start the app and see that its models are listed under "Local models". The automated tests use stand-ins that answer as the two programs are documented to.
 - The keychain on your own Mac: run `npm run test:keychain` in your own terminal. It saves, reads and removes six test entries in your login keychain and leaves nothing behind. The agent cannot run it: the sandbox does not let it write to your keychain.
 - The system's folder window: add a project and see that the window opens and the folder you pick is the one shown. No test can show this; the tests are given folders in place of the window (D53).
@@ -62,9 +71,14 @@ Hand checks, for when you have a moment (they hold up nothing):
 
 One line for each decision the agent made without waiting (standing rule 2). The detail is in `docs/DECISIONS.md`.
 
+- D69: the ChatGPT sign-in stays in the engine's own data. Joshua looked on 2026-12-24: fine as it is. The two fixed model names also stay until a model is chosen.
+- D68: providers with a key have a plain screen; a key is typed into a password field and is never kept by the screen.
+
 - D64, corrected: the engine's sign-in for ChatGPT does not need the fetched list. It is there with the fetch off; the agent's first look asked too early. The fetch is on as you said, because its condition holds, but it now serves only one thing: a newer list of model names than the one built into engine 2.6.6. If you would sooner have no request at start-up, say so and it goes off again with one line.
+- D68: four providers are built in by name and address (OpenAI, Anthropic, Google Gemini, OpenRouter), all spoken to in the OpenAI-compatible way. **None could be tried with a real key.** Any other is added by its address.
+- D67: how the key relay works. One thing to know: a pass that stands for the key is in the engine's settings file while the app runs. A program of yours that read it could spend from your key through the app until you close it, but could not learn the key. New dependency `ureq` 3.6.0, using the system's own TLS.
 - D66: the app now offers the engine up to three ports, after an engine test failed twice in the full checks because, most likely, another engine took its port first. The same could happen to a user.
-- D65: the macOS jobs now run on `macos-15`. GitHub has two free Apple Silicon images and the other, `macos-26`, was the one that kept finding no machine. Whether `macos-15` is in fact more reliable is not known; the log will show.
+- D65: you asked for the most reliably available Apple Silicon label. `macos-15`, the only other free one, was tried and found no machine three times out of three, while `macos-26` built the tag's installer in the same hour. Both workflows are back on `macos-26`.
 - D59: secrets go to the system's keychain through the `keyring` crate 3.6.3 (MIT or Apache-2.0), a new dependency. The tests that write to the real keychain run on GitHub only, as a new step of the checks job, because the sandbox does not let the agent write to your keychain.
 - D63: a local model can be chosen for an agent. The backend checks every part of a choice itself, and changing a model starts the engine again. Until you choose, each agent keeps the model it has today.
 - D62: the app finds Claude Code by its name in the usual places and never runs it or reads its files. Whether it is signed in is not checked: that needs running it, which is Q3.
@@ -390,6 +404,19 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: The runner label (D65): `macos-26` to `macos-15` in both workflows, as a second commit on pull request 36 (`dc613ba`), workflows only, so the stacked branches still join cleanly.
 - 2026-12-24: The catalogue trial (D64). Trial engines inside tests, each time-limited and stopped by the same command. What the engine sends: one GET with no body. What it gets: a public JSON list, about 14 MB. The engine was also found to offer "Sign in with ChatGPT" with the fetch off. The fetch is now on in the app and off in every test.
 - 2026-12-24: The engine test seen failing once earlier today failed a second time in the full checks, the same way; nothing was committed. Ten more runs in the checks' own order all passed. A new test showed that a taken port gives exactly that failure, and the app now tries up to three ports (D66). No existing test was changed.
+- 2026-12-24: The tag `v0.3.0`: both installers were built (run 51622027728), the macOS one too.
+- 2026-12-24: Pull request 36, first run on `macos-15`: "Checks on macOS" and "Installer for macOS" both cancelled, "The job was not acquired by Runner of type hosted even after multiple attempts", with GitHub's note "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times". Windows checks, Windows installer and both secret scans passed. Codex: no findings on the first commit. First re-run of the checks started (run 51622347156).
+- 2026-12-24: T0.4-02 begun again on the relay Joshua chose: `outbound.rs`, the app's listener that puts the key in on the way to a provider (D67). Thirteen tests. Not yet used by the app.
+- 2026-12-24: T0.4-02: the real engine, told that a provider lives at the app's listener and given the pass, answers a prompt from a pretend provider that refuses anything but the key (`src-tauri/tests/keys.rs`, three tests). After the answer no file under the engine's folder holds the key; the settings file holds the pass. With no key saved the provider is never reached and the turn says why. A wrong key is refused by the provider and the turn shows the provider's own words.
+- 2026-12-24: The backend for providers with a key (D68): the four well-known providers, endpoints of the user's own in the database, keys in the keychain, each provider's models asked for live, a model chosen for an agent, and seven commands for the screen. 148 backend unit tests, 20 engine tests, 3 key tests pass. The screen and the UI tests are next.
+- 2026-12-24: The Providers screen and its UI test (D68, continued). The stand-in key in the tests was pushed early on the branch `task/T0.4-02-api-keys` to see what the secret scan makes of it: the scan passed.
+- 2026-12-24: Pull request 36, first re-run of "Checks on macOS" on `macos-15`: cancelled again, no machine. That is three jobs out of three on `macos-15` today, while `macos-26` built the installer of the tag in the same hour. The label goes back to `macos-26` (D65, continued).
+- 2026-12-24: Pull request 36: label back to `macos-26` (`2cace01`), which starts a new run.
+- 2026-12-24: T0.4-06, the ChatGPT sign-in (D69). For Joshua to look at: the sign-in stays in the engine's own data in the app's folder and is not moved to the keychain (D69 says why); a full sign-in is a hand check only he can do; the two fixed model names are still what an agent uses until a model is chosen.
+- 2026-12-24: T0.4-03: the after-restart UI test now also looks for the provider that was added, and lists its models with the key from the keychain.
+- 2026-12-24: Joshua: both review items are fine as they are (where the sign-in is kept; the two fixed model names). Faster rules, standing rule 7 above (D70). The installer workflow now runs on version tags only.
 - 2026-12-24: Codex on pull request 37, two findings, both fixed as the first item of the next pull request: a server added or removed while the servers were being asked could be undone on the screen by the older answer; and a name that stands for several addresses (such as `localhost`) was tried at the first only.
+- 2026-12-24: Pull request 36 merged (`c012165`) on the Windows checks, the secret scan, the local checks and a clean Codex review. Pull request 37 (T0.4-01, T0.4-05, T0.4-07) passed on Windows, then could not be merged: the repository asks for a branch that holds the newest `main`. `main` was merged into it and the checks run again. Each later branch has the one before merged into it for the same reason; nothing is pushed by force.
+- 2026-12-24: Pull request 37 merged (`0ea3935`). Codex on pull request 38, two findings, both fixed as the first item of the next pull request: two servers whose addresses differ only in punctuation got the same name in the engine's settings; and a model chosen while the engine was still starting was saved although the app refused the change.
 - 2026-12-24: Pull request 38: "Checks on Windows" failed in the UI tests, twice the same thing. The page reader of the tests called a server removable if its row held any button; since a model can be chosen, every row holds buttons. The app was right. The Remove button now carries a name of its own and the reader looks for that one. ("Checks on macOS" was cancelled there for lack of a machine.)
 

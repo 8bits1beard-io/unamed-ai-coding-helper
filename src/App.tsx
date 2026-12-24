@@ -27,8 +27,20 @@ import { inFlight, loadWhenSettled, saverFor } from "./saving";
 
 /** The replies this window is working on, by project. */
 const FLIGHTS = inFlight();
+import {
+  ChatGptPlan,
+  type ChatGptView,
+  createChatGpt,
+  NO_CHATGPT,
+} from "./chatgpt";
 import { type ClaudeCode, ClaudePlan, readClaudeCode } from "./claude-plan";
 import { createServers, LocalModels, type ServersView } from "./local-models";
+import {
+  createProviders,
+  NO_PROVIDERS,
+  Providers,
+  type ProvidersView,
+} from "./providers";
 import { Notes, notesByProject, type NotesView } from "./notes";
 import { readStorage, type Storage, StorageNotice } from "./storage";
 
@@ -263,9 +275,12 @@ const NO_SERVERS: ServersView = {
  */
 function Local({
   storageReady,
+  starts,
   onEngineRestart,
 }: {
   storageReady: boolean;
+  /** How often the engine was started again, here or elsewhere. */
+  starts: number;
   onEngineRestart: () => void;
 }) {
   const call = useMemo(() => backendCall(), []);
@@ -285,12 +300,13 @@ function Local({
   useEffect(() => {
     void servers?.load();
   }, [servers]);
-  // The choices are kept in the database.
+  // The choices are kept in the database. Another part of the page can
+  // change them, and the engine starts again when one does.
   useEffect(() => {
     if (storageReady) {
       void servers?.readChoices();
     }
-  }, [servers, storageReady]);
+  }, [servers, storageReady, starts]);
 
   if (servers === null) {
     return null;
@@ -304,6 +320,121 @@ function Local({
       onChoose={(agent, server, model) =>
         void servers.choose(agent, server, model)
       }
+    />
+  );
+}
+
+/**
+ * The providers that take a key. They are kept in the database, and
+ * their keys in the keychain.
+ */
+function Keyed({
+  storageReady,
+  starts,
+  onEngineRestart,
+}: {
+  storageReady: boolean;
+  starts: number;
+  onEngineRestart: () => void;
+}) {
+  const call = useMemo(() => backendCall(), []);
+  const [view, setView] = useState<ProvidersView>(NO_PROVIDERS);
+  const providers = useMemo(
+    () =>
+      call === null
+        ? null
+        : createProviders(call, setView, {
+            restarted: onEngineRestart,
+            // Starting the engine again would cut a reply short.
+            busy: () => FLIGHTS.any(),
+          }),
+    [call, onEngineRestart],
+  );
+
+  useEffect(() => {
+    if (storageReady) {
+      void providers?.load();
+    }
+  }, [providers, storageReady, starts]);
+
+  if (providers === null || !storageReady) {
+    return null;
+  }
+  return (
+    <Providers
+      view={view}
+      onSaveKey={(provider, key) => providers.saveKey(provider, key)}
+      onRemoveKey={(provider) => void providers.removeKey(provider)}
+      onAdd={(name, address, key) => providers.add(name, address, key)}
+      onRemove={(endpoint) => void providers.remove(endpoint)}
+      onListModels={(provider) => void providers.listModels(provider)}
+      onChoose={(agent, provider, model) =>
+        void providers.choose(agent, provider, model)
+      }
+      onGiveBack={(agent) => void providers.giveBack(agent)}
+    />
+  );
+}
+
+/** How often an open sign-in is asked about, in milliseconds. */
+const SIGN_IN_CHECK = 2000;
+
+/** Signing in with a ChatGPT plan, and OpenAI's models after that. */
+function ChatGpt({
+  storageReady,
+  engineRuns,
+  starts,
+  onEngineRestart,
+}: {
+  storageReady: boolean;
+  engineRuns: boolean;
+  starts: number;
+  onEngineRestart: () => void;
+}) {
+  const call = useMemo(() => backendCall(), []);
+  const [view, setView] = useState<ChatGptView>(NO_CHATGPT);
+  const chatgpt = useMemo(
+    () =>
+      call === null
+        ? null
+        : createChatGpt(call, setView, {
+            restarted: onEngineRestart,
+            // Starting the engine again would cut a reply short.
+            busy: () => FLIGHTS.any(),
+          }),
+    [call, onEngineRestart],
+  );
+
+  useEffect(() => {
+    if (storageReady && engineRuns) {
+      void chatgpt?.load();
+    }
+  }, [chatgpt, storageReady, engineRuns, starts]);
+
+  // While a sign-in is open, the engine is asked how it stands.
+  const signingIn = view.attempt !== null;
+  useEffect(() => {
+    if (!signingIn || chatgpt === null) {
+      return;
+    }
+    const timer = setInterval(() => void chatgpt.check(), SIGN_IN_CHECK);
+    return () => clearInterval(timer);
+  }, [chatgpt, signingIn]);
+
+  if (chatgpt === null || !storageReady) {
+    return null;
+  }
+  return (
+    <ChatGptPlan
+      view={view}
+      engineRuns={engineRuns}
+      onSignIn={() => void chatgpt.signIn()}
+      onCancel={() => void chatgpt.cancel()}
+      onOpen={() => void chatgpt.open()}
+      onSignOut={() => void chatgpt.signOut()}
+      onListModels={() => void chatgpt.listModels()}
+      onChoose={(agent, model) => void chatgpt.choose(agent, model)}
+      onGiveBack={(agent) => void chatgpt.giveBack(agent)}
     />
   );
 }
@@ -379,9 +510,21 @@ export function App() {
       {/* Last on the page, after everything the earlier stages put there. */}
       <Local
         storageReady={storage?.state === "ready"}
+        starts={starts}
         onEngineRestart={engineRestarted}
       />
       <Claude />
+      <Keyed
+        storageReady={storage?.state === "ready"}
+        starts={starts}
+        onEngineRestart={engineRestarted}
+      />
+      <ChatGpt
+        storageReady={storage?.state === "ready"}
+        engineRuns={engine?.state === "running"}
+        starts={starts}
+        onEngineRestart={engineRestarted}
+      />
     </main>
   );
 }

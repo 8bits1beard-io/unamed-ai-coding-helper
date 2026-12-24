@@ -17,3 +17,15 @@ Add the same check to "0.4 Providers and keys", where the key screens are built.
 In section 9, the row for stage 0.2 that reads "Provide a per-token API key in the keychain for the cost test. Never in the repository." moves to stage 0.4.
 
 Until then, `docs/TASKS.md` and D38 say what applies: the stage 0.2 tag does not wait for that check.
+
+## 2. Faster rules (decision D70, 2026-12-24)
+
+Joshua decided these on 2026-12-24. Until the build plan says the same, standing rule 7 in `docs/PROGRESS.md` and D70 are what applies. Wherever the build plan says otherwise, it should be brought into line:
+
+- The task cycle (section 4) and anything that says one task for each pull request: up to three related tasks may share one pull request.
+- The list of required checks: "Checks on Windows" and "Secret scan". "Checks on macOS" is not required for a merge. A merge also needs the local `npm run check` to have passed on Joshua's Mac.
+- The Codex review: waited for at most ten minutes; findings, late or not, are the first item of the next pull request.
+- Installers: built on stage tags only, not on every pull request.
+- Any step that breaks something on purpose to show that a check fails: removed. Writing tests for every feature stays.
+- Before a stage tag: "Checks on macOS" must have passed on the commit being tagged, and every open Codex finding must be fixed or listed.
+

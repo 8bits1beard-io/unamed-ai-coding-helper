@@ -35,6 +35,13 @@ rfd = { version = "=0.18.0", default-features = false }
 # The operating system's keychain, for keys and tokens (decision D18,
 # feature F-PROV-1): the macOS Keychain and the Windows Credential Manager.
 keyring = { version = "=3.6.3", default-features = false, features = ["apple-native", "windows-native"] }
+# HTTPS requests to model providers, made by the app so that a user's key
+# never enters the engine (decision D60). It uses the operating system's own
+# TLS and its own list of trusted certificates.
+ureq = { version = "=3.6.0", default-features = false, features = ["native-tls-no-default"] }
+# The system's own source of random numbers, for the pass the engine is
+# given in place of a key. Already part of the app through Tauri.
+getrandom = "=0.4.4"
 
 [features]
 # Builds in the driver that the UI tests use to control the app. It is off

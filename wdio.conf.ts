@@ -22,6 +22,9 @@ import {
   USUAL_PORTS,
 } from "./scripts/test-support/stand-in-servers.ts";
 import {
+  KEYED_PROVIDER_KEY,
+  KEYED_PROVIDER_MODELS,
+  KEYED_PROVIDER_PORT,
   MODELS_ON_THE_NETWORK,
   MODELS_ON_THIS_MACHINE,
   SERVER_ON_THE_NETWORK_PORT,
@@ -58,6 +61,9 @@ let standIn: StandIn | undefined;
 // Nothing listens at LM Studio's usual port.
 const servers: StandInServer[] = [];
 let ollama: StandIn | undefined;
+// For the providers test: a stand-in that refuses anything without its
+// key, which plays a provider the user adds by address and key.
+let keyed: StandIn | undefined;
 
 const application =
   process.platform === "win32"
@@ -88,6 +94,12 @@ export const config: WebdriverIO.Config = {
       aliases: MODELS_ON_THIS_MACHINE,
       listAs: "ollama",
     });
+    keyed = await startStandIn({
+      port: KEYED_PROVIDER_PORT,
+      aliases: KEYED_PROVIDER_MODELS,
+      listAs: "lmstudio",
+      key: KEYED_PROVIDER_KEY,
+    });
     servers.push(
       await startStandInServer(
         "lmstudio",
@@ -99,6 +111,7 @@ export const config: WebdriverIO.Config = {
   onComplete: async () => {
     await standIn?.stop();
     await ollama?.stop();
+    await keyed?.stop();
     for (const server of servers) {
       await server.stop();
     }

@@ -115,6 +115,10 @@ pub struct EngineSettings {
 /// A model server on the user's own machines, as the engine is told of
 /// it: an OpenAI-compatible provider with the models that are in use,
 /// each by its name and nothing more. It takes no key.
+///
+/// A provider that does take a key is told of the same way, with the
+/// app's own listener as its address and the listener's pass in place of
+/// a key (see outbound.rs). The user's key is never written here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalProvider {
     /// The engine's name for the provider.
@@ -125,6 +129,9 @@ pub struct LocalProvider {
     pub base: String,
     /// The models in use, by the names the server gave them.
     pub models: Vec<String>,
+    /// For a provider that takes a key: the pass of the app's own
+    /// listener. None for a server on the user's machines.
+    pub pass: Option<String>,
 }
 
 /// An agent the app writes into the engine's settings.
@@ -350,6 +357,7 @@ pub fn engine_settings_with(
             && !server.id.contains('/')
             && server.base.starts_with("http://")
             && !server.base.chars().any(|c| c.is_control() || c == '"')
+            && server.pass.as_deref().is_none_or(is_plain)
             && server
                 .models
                 .iter()
@@ -369,7 +377,11 @@ pub fn engine_settings_with(
             "npm": "@ai-sdk/openai-compatible",
             "name": server.name,
             // A local server asks for no key. The engine wants one present.
-            "options": { "baseURL": server.base, "apiKey": "none" },
+            // For a provider with a key this is the listener's pass.
+            "options": {
+                "baseURL": server.base,
+                "apiKey": server.pass.as_deref().unwrap_or("none"),
+            },
             "models": models,
         });
     }
@@ -668,6 +680,30 @@ pub(crate) fn read_reply(raw: &[u8]) -> Option<(u16, String)> {
 /// Asks the engine on this machine for `path`, with the password. Returns
 /// the status and the body. An error never contains the password.
 pub fn request(port: u16, password: &Secret, path: &str) -> Result<(u16, String), String> {
+    ask(port, password, "GET", path, None)
+}
+
+/// The backend's own request to the engine: a method, a path and perhaps
+/// a body of JSON. This is not the interface's way in (see relay.rs): it
+/// can reach parts of the engine the interface may not, so nothing the
+/// interface names is passed here without being checked first. An error
+/// never contains the password.
+pub fn ask(
+    port: u16,
+    password: &Secret,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+) -> Result<(u16, String), String> {
+    let plain = |text: &str| {
+        text.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(b, b'/' | b'_' | b'-' | b'.' | b'?' | b'=' | b'&' | b'%')
+        })
+    };
+    if !["GET", "POST", "DELETE"].contains(&method) || !path.starts_with("/api/") || !plain(path) {
+        return Err("the app will not send that request to its engine".to_owned());
+    }
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let failed = |error: std::io::Error| format!("the engine did not answer: {error}");
 
@@ -680,9 +716,16 @@ pub fn request(port: u16, password: &Secret, path: &str) -> Result<(u16, String)
         .map_err(failed)?;
 
     let login = base64(format!("{ENGINE_USER}:{}", password.reveal()).as_bytes());
+    let sent = body.map_or_else(String::new, |body| {
+        format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            body.len()
+        )
+    });
     let message = format!(
-        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Basic {login}\r\n\
-         Accept: application/json\r\nConnection: close\r\n\r\n"
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Basic {login}\r\n\
+         Accept: application/json\r\n{sent}Connection: close\r\n\r\n{}",
+        body.unwrap_or_default()
     );
     stream.write_all(message.as_bytes()).map_err(failed)?;
 

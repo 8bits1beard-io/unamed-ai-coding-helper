@@ -9,6 +9,8 @@
 
 import {
   ASKED_BEFORE_THE_RESTART,
+  KEYED_PROVIDER_KEY,
+  KEYED_PROVIDER_MODELS,
   localModelsReady,
   MODELS_ON_THE_NETWORK,
   SERVER_ON_THE_NETWORK_PORT,
@@ -17,6 +19,7 @@ import {
   readChosenAgent,
   readLastTurn,
   readNotes,
+  readProviders,
   readQuestions,
   readSidebar,
   sendMessage,
@@ -79,5 +82,50 @@ describe("after the app is started again", () => {
       state: "",
     });
     expect(shown.servers).toHaveLength(3);
+  });
+
+  it("still has the provider that was added, and its key still works", async () => {
+    // Added in providers.spec.ts, with its key, before the app was
+    // started again twice. The spec's test for F-PROV-1: the key is in
+    // the system's keychain, so it is still there, and nothing on the
+    // page holds it.
+    await browser.waitUntil(async () => (await readProviders()).loaded, {
+      timeout: 60_000,
+      timeoutMsg: "the providers were never shown",
+    });
+    const mine = () =>
+      readProviders().then((shown) =>
+        shown.providers.find((provider) => provider.own),
+      );
+    const kept = await mine();
+    expect(kept).toMatchObject({
+      name: "Stand-in with a key",
+      hasKey: true,
+      notEncrypted: true,
+    });
+
+    // The provider lists its models only to a request with its key.
+    const pressed = await browser.execute((id) => {
+      const button = document.querySelector<HTMLButtonElement>(
+        `section[aria-label="Providers"] li[data-provider="${id}"] button[data-action="list-models"]`,
+      );
+      button?.click();
+      return button !== null;
+    }, kept?.id ?? "");
+    expect(pressed).toBe(true);
+    await browser.waitUntil(
+      async () => {
+        const now = await mine();
+        return now?.models != null || now?.modelsProblem != null;
+      },
+      { timeout: 60_000, timeoutMsg: "the provider's models never came" },
+    );
+    const listed = await mine();
+    expect(listed?.modelsProblem).toBeNull();
+    expect(listed?.models).toEqual(Object.keys(KEYED_PROVIDER_MODELS));
+    const html = await browser.execute(
+      () => document.documentElement.outerHTML,
+    );
+    expect(html).not.toContain(KEYED_PROVIDER_KEY);
   });
 });
