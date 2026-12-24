@@ -406,4 +406,5 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: Pull request 36, first re-run of "Checks on macOS" on `macos-15`: cancelled again, no machine. That is three jobs out of three on `macos-15` today, while `macos-26` built the installer of the tag in the same hour. The label goes back to `macos-26` (D65, continued).
 - 2026-12-24: Pull request 36: label back to `macos-26` (`2cace01`), which starts a new run.
 - 2026-12-24: T0.4-06, the ChatGPT sign-in (D69). For Joshua to look at: the sign-in stays in the engine's own data in the app's folder and is not moved to the keychain (D69 says why); a full sign-in is a hand check only he can do; the two fixed model names are still what an agent uses until a model is chosen.
+- 2026-12-24: T0.4-03: the after-restart UI test now also looks for the provider that was added, and lists its models with the key from the keychain.
 
