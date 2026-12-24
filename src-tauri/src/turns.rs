@@ -84,32 +84,53 @@ const MOST_TEXT: usize = 4 * 1024 * 1024;
 const INTERRUPTED: &str =
     "This reply was interrupted: the app closed before it finished. What is shown is not the whole reply.";
 
-/// Proof that this copy of the app is the only one using the data folder.
-/// It holds a lock on a file there for as long as it is kept; the system
-/// lets go of the lock when the app ends, however it ends.
+/// A running copy of the app, as other copies can see it. Every copy
+/// holds a shared lock on a file in the data folder for as long as this
+/// is kept. The system lets go of the lock when the app ends, however it
+/// ends, so a lock that is held always means a copy that is running.
 #[derive(Debug)]
-pub struct Alone(#[allow(dead_code)] std::fs::File);
+pub struct Running {
+    /// The file whose lock is held. None when it could not be made.
+    _lock: Option<std::fs::File>,
+    /// Whether no other copy of the app was running when this one started.
+    pub alone: bool,
+}
 
 /// Finishes opening the database as the app starts. Replies cut short
 /// when the app last ended are marked as interrupted, but only when no
 /// other copy of the app is running: a reply saved as arriving may be one
-/// that another copy is receiving right now. A copy that is not alone, or
-/// cannot tell, marks nothing. `file` is the database's file; the lock is
-/// a file of its own beside it, which is made and never read. The second
-/// value is to be kept until the app ends.
+/// that another copy is receiving right now.
+///
+/// A copy is alone when it can take the lock for itself, which the system
+/// allows only while no copy holds it at all. It then marks, and after
+/// that holds the lock as every copy does: shared. So each running copy
+/// counts, whether or not it was alone at its start. A copy that is not
+/// alone, or cannot tell, marks nothing.
+///
+/// `file` is the database's file. The lock is a file of its own beside
+/// it, which is made and never read. The second value is to be kept until
+/// the app ends.
 pub fn mark_if_alone(
     store: Result<Store, String>,
     file: &std::path::Path,
-) -> (Result<Store, String>, Option<Alone>) {
-    let alone = std::fs::File::create(file.with_extension("lock"))
-        .ok()
-        .filter(|lock| lock.try_lock().is_ok())
-        .map(Alone);
-    let store = match (store, &alone) {
-        (Ok(store), Some(_)) => store.end_interrupted_turns().map(|_| store),
-        (store, _) => store,
+) -> (Result<Store, String>, Running) {
+    let lock = std::fs::File::create(file.with_extension("lock")).ok();
+    let alone = lock.as_ref().is_some_and(|lock| lock.try_lock().is_ok());
+    let store = match store {
+        Ok(store) if alone => store.end_interrupted_turns().map(|_| store),
+        store => store,
     };
-    (store, alone)
+    // From here on this copy is one of those that run. In the moment
+    // between the two locks another copy could start and find itself
+    // alone; it would find nothing of this copy's to mark, because no
+    // reply can be arriving before the window is shown.
+    let lock = lock.filter(|lock| {
+        if alone {
+            let _ = lock.unlock();
+        }
+        lock.try_lock_shared().is_ok()
+    });
+    (store, Running { _lock: lock, alone })
 }
 
 fn failed(error: rusqlite::Error) -> String {
@@ -751,16 +772,20 @@ mod tests {
         assert_eq!(place.store().end_interrupted_turns().expect("marked"), 0);
     }
 
+    /// A copy of the app starting on the place's database.
+    fn start(file: &std::path::Path) -> (Store, super::Running) {
+        let (store, running) = super::mark_if_alone(Store::open(file), file);
+        (store.expect("the database"), running)
+    }
+
     #[test]
     fn a_second_copy_of_the_app_does_not_mark_the_firsts_reply_as_interrupted() {
         let place = Place::new("second-copy");
-        let data = place.folder.join("app");
-        let file = data.join("app.sqlite");
+        let file = place.folder.join("app").join("app.sqlite");
 
         // The first copy of the app starts, and a reply begins to arrive.
-        let (first, first_alone) = super::mark_if_alone(Store::open(&file), &file);
-        let first = first.expect("the database");
-        assert!(first_alone.is_some(), "the first copy is alone");
+        let (first, first_runs) = start(&file);
+        assert!(first_runs.alone, "the first copy is alone");
         let turn = first
             .begin_turn(place.a, "first", "maker/model", "Hello?")
             .expect("a turn");
@@ -768,9 +793,8 @@ mod tests {
 
         // A second copy starts while the reply is arriving. It is not
         // alone, so it leaves the reply as it is.
-        let (second, second_alone) = super::mark_if_alone(Store::open(&file), &file);
-        let second = second.expect("the database");
-        assert!(second_alone.is_none(), "the second copy is not alone");
+        let (second, second_runs) = start(&file);
+        assert!(!second_runs.alone, "the second copy is not alone");
         let seen = second.conversation(place.a).expect("the conversation");
         assert_eq!((seen.turns[0].done, &seen.turns[0].error), (false, &None));
 
@@ -787,19 +811,51 @@ mod tests {
         let cut_short = first
             .begin_turn(place.a, "first", "maker/model", "And then?")
             .expect("a turn");
-        drop((first, first_alone, second, second_alone));
-        let (third, third_alone) = super::mark_if_alone(Store::open(&file), &file);
-        assert!(third_alone.is_some(), "the third copy is alone");
-        let seen = third
-            .expect("the database")
-            .conversation(place.a)
-            .expect("the conversation");
+        drop((first, first_runs, second, second_runs));
+        let (third, third_runs) = start(&file);
+        assert!(third_runs.alone, "the third copy is alone");
+        let seen = third.conversation(place.a).expect("the conversation");
         let last = seen.turns.last().expect("a turn");
         assert_eq!(last.id, cut_short);
         assert!(last
             .error
             .as_deref()
             .is_some_and(|error| error.contains("interrupted")));
+    }
+
+    #[test]
+    fn a_copy_that_was_not_alone_still_counts_after_the_first_copy_has_ended() {
+        let place = Place::new("third-copy");
+        let file = place.folder.join("app").join("app.sqlite");
+
+        // Two copies run, and the second is receiving a reply.
+        let (first, first_runs) = start(&file);
+        let (second, second_runs) = start(&file);
+        assert!(first_runs.alone && !second_runs.alone);
+        let turn = second
+            .begin_turn(place.a, "first", "maker/model", "Hello?")
+            .expect("a turn");
+        second.save_turn(turn, &arriving("Hel")).expect("saved");
+
+        // The first copy ends. A third starts: the second still runs, so
+        // the third is not alone and marks nothing.
+        drop((first, first_runs));
+        let (third, third_runs) = start(&file);
+        assert!(!third_runs.alone, "the second copy still runs");
+        let seen = third.conversation(place.a).expect("the conversation");
+        assert_eq!((seen.turns[0].done, &seen.turns[0].error), (false, &None));
+        second
+            .save_turn(turn, &finished("Hello to you.", 100, 20))
+            .expect("the second copy saves the rest of its reply");
+
+        // A copy that was alone at its start does not stay the only one
+        // that counts: with it still running, the next is not alone.
+        drop((second, second_runs, third, third_runs));
+        let (fourth, fourth_runs) = start(&file);
+        assert!(fourth_runs.alone);
+        let (_fifth, fifth_runs) = start(&file);
+        assert!(!fifth_runs.alone);
+        drop(fourth);
     }
 
     #[test]

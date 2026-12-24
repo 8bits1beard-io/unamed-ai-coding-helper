@@ -413,13 +413,16 @@ pub fn run() {
             let store = data
                 .clone()
                 .and_then(|folder| Store::open(&folder.join(DATABASE_FILE)));
-            let (store, alone) = match &data {
-                Ok(folder) => turns::mark_if_alone(store, &folder.join(DATABASE_FILE)),
+            let (store, running) = match &data {
+                Ok(folder) => {
+                    let (store, running) = turns::mark_if_alone(store, &folder.join(DATABASE_FILE));
+                    (store, Some(running))
+                }
                 Err(_) => (store, None),
             };
             app.manage(SharedStore::new(Mutex::new(store)));
             // Kept until the app ends.
-            app.manage(alone);
+            app.manage(running);
             app.manage(DataFolder(data.unwrap_or_default()));
             app.manage(SharedChoice::default());
 
