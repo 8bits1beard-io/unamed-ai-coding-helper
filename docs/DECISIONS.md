@@ -626,3 +626,4 @@ Working choices behind the task list, made by the agent under Joshua's standing 
 - **Saved as they change.** Every change on the screen is sent to the database. One save runs at a time, and a change made meanwhile is picked up when it finishes, so the last text is the one that stays. The screen says "Saved." or "Saving.", or why saving failed.
 - **On the screen** the notes are beside the conversation, below it, and need only the database: they can be read and written while the engine is still starting.
 - **The interface tests for notes in the chat were written together with the code**, after the engine test had been seen to fail. The tests of the notes screen were seen to fail first.
+- **The chat UI test changed with the screen, again as in D54.** It looked for the one place to type on the page. With the notes there are two, so it now names the one in the conversation. What it checks is unchanged.
