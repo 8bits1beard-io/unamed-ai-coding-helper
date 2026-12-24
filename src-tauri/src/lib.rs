@@ -8,9 +8,11 @@ use tauri::Manager;
 
 pub mod engine;
 pub mod relay;
+pub mod store;
 
 use engine::{AgentSetting, Engine, EngineSettings};
 use relay::{Opened, Relay};
+use store::Store;
 
 // The test driver lets another program control the app, so it must never be
 // in a build that users install.
@@ -121,6 +123,28 @@ fn engine_agents(agents: tauri::State<'_, SharedAgents>) -> Vec<AgentSetting> {
 
 type SharedRelay = Arc<Relay>;
 
+/// The name of the app's database file, in the app's data folder. It is
+/// beside the engine's folder, not inside it.
+const DATABASE_FILE: &str = "app.sqlite";
+
+/// The app's database, or why it could not be opened.
+type SharedStore = Arc<Mutex<Result<Store, String>>>;
+
+/// Why the app cannot use its database, in plain words, or nothing when it
+/// can.
+fn storage_problem_of(store: &SharedStore) -> Option<String> {
+    match store.lock() {
+        Ok(store) => store.as_ref().err().cloned(),
+        Err(_) => Some("The app lost track of its database.".to_owned()),
+    }
+}
+
+/// Tells the interface whether the app can save anything.
+#[tauri::command]
+fn storage_problem(store: tauri::State<'_, SharedStore>) -> Option<String> {
+    storage_problem_of(&store)
+}
+
 /// Runs work that waits on the engine away from the threads that serve
 /// the window.
 async fn off_the_window<T: Send + 'static>(
@@ -209,12 +233,21 @@ pub fn run() {
         .manage(shared_agents)
         .invoke_handler(tauri::generate_handler![
             engine_status,
+            storage_problem,
             engine_agents,
             engine_open,
             engine_read,
             engine_close
         ])
         .setup(move |app| {
+            // The database is opened before the window can ask for anything.
+            let store = app
+                .path()
+                .app_data_dir()
+                .map_err(|error| format!("The app has no data folder: {error}."))
+                .and_then(|folder| Store::open(&folder.join(DATABASE_FILE)));
+            app.manage(SharedStore::new(Mutex::new(store)));
+
             // The engine keeps its files in the app's own data folder.
             let settings = app
                 .path()
@@ -262,6 +295,28 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{status_of, stop_engine, EngineState, SharedEngine};
+    use super::{storage_problem_of, SharedStore};
+    use std::sync::Mutex;
+
+    /// A database that could not be opened is reported with its reason, and
+    /// one that could is reported as no problem.
+    #[test]
+    fn the_storage_problem_is_the_reason_the_database_could_not_be_opened() {
+        let failed = SharedStore::new(Mutex::new(Err("it is damaged".to_owned())));
+        assert_eq!(
+            storage_problem_of(&failed).as_deref(),
+            Some("it is damaged")
+        );
+
+        let folder = std::env::temp_dir().join(format!("lib-store-test-{}", std::process::id()));
+        let opened = super::Store::open(&folder.join(super::DATABASE_FILE));
+        assert!(opened.is_ok(), "{opened:?}");
+        assert_eq!(
+            storage_problem_of(&SharedStore::new(Mutex::new(opened))),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&folder);
+    }
     use super::{window_title, MAIN_WINDOW_LABEL};
 
     /// The interface is told the state and nothing secret.
