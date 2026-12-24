@@ -82,6 +82,18 @@ pub(crate) const STEPS: &[Step] = &[
         name TEXT NOT NULL UNIQUE CHECK (length(name) > 0),
         address TEXT NOT NULL CHECK (length(address) > 0)
     ) STRICT;",
+    // 7: each project's agents. A number is never given out twice, so
+    // that what an agent said is never taken for another's. A project
+    // also remembers that it was given its starter agents.
+    "CREATE TABLE agents (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project INTEGER NOT NULL REFERENCES projects (id),
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        role TEXT NOT NULL DEFAULT '',
+        instructions TEXT NOT NULL DEFAULT ''
+    ) STRICT;
+    CREATE INDEX agents_by_project ON agents (project, id);
+    ALTER TABLE projects ADD COLUMN starters INTEGER NOT NULL DEFAULT 0;",
 ];
 
 /// The app's database, open.

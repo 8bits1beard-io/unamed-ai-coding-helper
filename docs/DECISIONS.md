@@ -848,3 +848,12 @@ Written by the agent under the standing rules. The list is in `docs/TASKS.md`.
 - **The "recommended model" of F-AGT-2 is a first pick, not a judgment**, until the ratings exist: the first model the first connected provider lists. A list of good models written into the app would break F-PROV-6 and go stale. *For Joshua: say if the starter agents should stay without a model until he picks.*
 - **Handoffs and diffs start with a trial of the engine**, as the catalogue did in stage 0.4, because what its client offers (`session.compact`, `session.diff`, `session.revert`) is known by name only.
 
+### D72: agents in the database (2026-12-24)
+
+T0.5-01 and T0.5-02, first piece: the table and the starter roles.
+
+- **A table `agents`**, step 7 of the layout: a number, the project, a name, a role and instructions. An agent belongs to one project. A name is unique in its project, with capital and small letters counted as the same, is one line, and has 40 characters at most. A project holds 24 agents at most.
+- **The engine knows an agent as `agent-<number>`.** The number is never given out twice (the table counts on, also after a removal), so renaming an agent changes nothing for the engine, and what a removed agent said is never taken for a newer agent's. The model chosen for an agent is kept under that same name, as before, and goes when the agent is removed.
+- **The four starter agents** are planner, coder, reviewer and researcher, each with a role in a few words and instructions of three or four plain sentences (`agents::STARTERS`). A project is given them once; the project remembers that, so a user who removes all four does not get them back.
+- **No permission is written for any of them.** The instructions say what each is for; what each may do is stage 0.6.
+
