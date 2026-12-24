@@ -57,7 +57,9 @@ describe("the chat screen", () => {
       alerts: [...document.querySelectorAll('[role="alert"]')].map(
         (alert) => alert.textContent,
       ),
-      turn: document.querySelector("li")?.textContent,
+      // The turn is in the conversation. The sidebar has a list too.
+      turn: document.querySelector('section[aria-label="Conversation"] ol > li')
+        ?.textContent,
     }));
     expect(shown.alerts).toEqual([]);
     expect(shown.reply).toBe(STAND_IN_MODELS.beta.pieces.join(""));
