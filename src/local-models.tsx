@@ -109,6 +109,25 @@ export function createServers(
     show(view);
   };
 
+  // What the user added and removed, in order. The servers take a while
+  // to answer, and their answer is what was saved when the asking began:
+  // whatever the user did since is done to it again.
+  const done: (
+    { added: Server; removed?: never } | { removed: number; added?: never }
+  )[] = [];
+  const withWhatWasDoneSince = (servers: Server[], since: number) =>
+    done
+      .slice(since)
+      .reduce(
+        (now, change) =>
+          change.added !== undefined
+            ? now.some((server) => server.id === change.added.id)
+              ? now
+              : [...now, change.added]
+            : now.filter((server) => server.id !== change.removed),
+        servers,
+      );
+
   const readChoices = async () => {
     const found = (await call("model_choices")) as {
       agents: string[];
@@ -150,7 +169,11 @@ export function createServers(
     async load() {
       set({ looking: true });
       try {
-        const servers = (await call("local_servers")) as Server[];
+        const since = done.length;
+        const servers = withWhatWasDoneSince(
+          (await call("local_servers")) as Server[],
+          since,
+        );
         set({ servers, loaded: true, looking: false, problem: null });
       } catch (problem) {
         set({ loaded: true, looking: false, problem: words(problem) });
@@ -163,6 +186,7 @@ export function createServers(
       set({ adding: true });
       try {
         const added = (await call("local_server_add", { address })) as Server;
+        done.push({ added });
         set({
           servers: [...view.servers, added],
           adding: false,
@@ -177,6 +201,7 @@ export function createServers(
     async remove(id) {
       try {
         await call("local_server_remove", { id });
+        done.push({ removed: id });
         set({
           servers: view.servers.filter((server) => server.id !== id),
           problem: null,
