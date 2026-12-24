@@ -287,3 +287,22 @@ test("the conversation's session is opened in the project's folder", async () =>
 
   expect(opened).toEqual(["/home/me/website"]);
 });
+
+test("while sending is paused the message can still be typed, and it cannot be sent", () => {
+  // A model is being changed: the engine is about to be started again.
+  // What the user has typed stays where it is.
+  const { conversations } = pretend();
+  const paused = renderToString(
+    <ChatScreen conversations={conversations} agents={agents} paused />,
+  );
+  const open = renderToString(
+    <ChatScreen conversations={conversations} agents={agents} />,
+  );
+
+  expect(paused).toContain("<textarea");
+  expect(paused).not.toMatch(/<textarea[^>]*disabled/);
+  expect(paused).toMatch(/<button[^>]*disabled[^>]*>Send<\/button>/);
+  expect(paused).toContain('data-part="sending-paused"');
+  expect(open).not.toMatch(/<button[^>]*disabled[^>]*>Send<\/button>/);
+  expect(open).not.toContain('data-part="sending-paused"');
+});
