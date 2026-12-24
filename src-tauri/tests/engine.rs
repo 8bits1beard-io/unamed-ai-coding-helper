@@ -61,6 +61,7 @@ fn settings(folder: &Path) -> EngineSettings {
         pretend_user_home: Some(folder.join("user")),
         agents: Vec::new(),
         test_provider: None,
+        local_providers: Vec::new(),
     }
 }
 

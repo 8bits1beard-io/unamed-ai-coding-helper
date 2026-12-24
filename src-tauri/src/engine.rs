@@ -93,6 +93,24 @@ pub struct EngineSettings {
     /// test can point the engine at a model on this machine. The app
     /// leaves this empty.
     pub test_provider: Option<serde_json::Value>,
+    /// The servers on the user's own machines whose models the agents
+    /// use, because the user chose them (see models.rs).
+    pub local_providers: Vec<LocalProvider>,
+}
+
+/// A model server on the user's own machines, as the engine is told of
+/// it: an OpenAI-compatible provider with the models that are in use,
+/// each by its name and nothing more. It takes no key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalProvider {
+    /// The engine's name for the provider.
+    pub id: String,
+    /// The name a person reads.
+    pub name: String,
+    /// The address of the server's OpenAI-compatible interface.
+    pub base: String,
+    /// The models in use, by the names the server gave them.
+    pub models: Vec<String>,
 }
 
 /// An agent the app writes into the engine's settings.
@@ -141,6 +159,7 @@ impl EngineSettings {
             pretend_user_home: None,
             agents: app_agents(),
             test_provider: None,
+            local_providers: Vec::new(),
         })
     }
 }
@@ -231,6 +250,15 @@ pub fn with_test_models(
     Ok(settings)
 }
 
+/// Whether a model, written "provider/model", can go into the settings
+/// file as it is. The provider is plain. The model may also have a tag
+/// after a colon or a variant after an at sign, as servers name them.
+fn is_a_model(text: &str) -> bool {
+    text.split_once('/').is_some_and(|(provider, model)| {
+        is_plain(provider) && !provider.contains('/') && crate::models::is_a_model(model)
+    })
+}
+
 /// Whether a name or a model can go into the settings file as it is:
 /// letters, digits and a few plain marks, and not empty.
 fn is_plain(text: &str) -> bool {
@@ -252,7 +280,18 @@ pub fn engine_settings(
     agents: &[AgentSetting],
     test_provider: Option<&serde_json::Value>,
 ) -> Result<String, String> {
-    if agents.is_empty() && test_provider.is_none() {
+    engine_settings_with(agents, &[], test_provider)
+}
+
+/// As `engine_settings`, with the servers on the user's own machines
+/// that the agents use. Each is written under `provider` with its
+/// address and the names of its models. No rule is changed by it.
+pub fn engine_settings_with(
+    agents: &[AgentSetting],
+    local: &[LocalProvider],
+    test_provider: Option<&serde_json::Value>,
+) -> Result<String, String> {
+    if agents.is_empty() && test_provider.is_none() && local.is_empty() {
         return Ok(ENGINE_SETTINGS.to_owned());
     }
     let mut settings: serde_json::Value = serde_json::from_str(ENGINE_SETTINGS)
@@ -260,7 +299,7 @@ pub fn engine_settings(
     let ask = settings["permissions"].clone();
     let mut written = serde_json::Map::new();
     for agent in agents {
-        if !is_plain(&agent.name) || !is_plain(&agent.model) || !agent.model.contains('/') {
+        if !is_plain(&agent.name) || !is_a_model(&agent.model) {
             return Err(format!(
                 "the agent \"{}\" has a name or a model the app will not write",
                 agent.name
@@ -285,13 +324,45 @@ pub fn engine_settings(
     if let Some(provider) = test_provider {
         settings["provider"] = provider.clone();
     }
+    for server in local {
+        let known = is_plain(&server.id)
+            && !server.id.contains('/')
+            && server.base.starts_with("http://")
+            && !server.base.chars().any(|c| c.is_control() || c == '"')
+            && server
+                .models
+                .iter()
+                .all(|model| crate::models::is_a_model(model));
+        if !known {
+            return Err(format!(
+                "the model server \"{}\" has a name, an address or a model the app will not write",
+                server.id
+            ));
+        }
+        let models: serde_json::Map<String, serde_json::Value> = server
+            .models
+            .iter()
+            .map(|model| (model.clone(), serde_json::json!({})))
+            .collect();
+        settings["provider"][&server.id] = serde_json::json!({
+            "npm": "@ai-sdk/openai-compatible",
+            "name": server.name,
+            // A local server asks for no key. The engine wants one present.
+            "options": { "baseURL": server.base, "apiKey": "none" },
+            "models": models,
+        });
+    }
     Ok(settings.to_string())
 }
 
 /// Writes the engine's settings file, replacing whatever was there.
 fn write_engine_settings(settings: &EngineSettings) -> Result<(), String> {
     let home = &settings.home;
-    let text = engine_settings(&settings.agents, settings.test_provider.as_ref())?;
+    let text = engine_settings_with(
+        &settings.agents,
+        &settings.local_providers,
+        settings.test_provider.as_ref(),
+    )?;
     let file = settings_file(home);
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)
@@ -1328,6 +1399,7 @@ mod tests {
             pretend_user_home: None,
             agents: app_agents(),
             test_provider: None,
+            local_providers: Vec::new(),
         };
         let text = r#"{"provider":{"p":{}},"models":["p/one","p/two"],"permissions":[{"action":"*","resource":"*","effect":"allow"}]}"#;
         let changed = with_test_models(settings.clone(), text).expect("accepted");

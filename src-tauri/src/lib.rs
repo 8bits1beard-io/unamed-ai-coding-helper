@@ -9,6 +9,7 @@ use tauri::Manager;
 pub mod claude_code;
 pub mod engine;
 pub mod local;
+pub mod models;
 pub mod notes;
 pub mod projects;
 pub mod relay;
@@ -298,6 +299,109 @@ fn notes_save(
     with_store(&store, |store| store.set_notes(project, &notes))
 }
 
+/// The engine's settings as the app makes them when it starts, before
+/// the user's choices of models are put in. Kept so that the engine can
+/// be started again when a choice changes.
+struct BaseSettings(Result<EngineSettings, String>);
+
+/// The engine's settings with the user's choices of models put in.
+fn settings_with_choices(
+    base: &Result<EngineSettings, String>,
+    choices: &[models::Choice],
+) -> Result<EngineSettings, String> {
+    base.clone().map(|mut settings| {
+        settings.local_providers = models::apply(&mut settings.agents, choices);
+        settings
+    })
+}
+
+/// Stops the engine and starts it again with other settings. Open
+/// replies are closed first. Refused while the engine is still starting,
+/// so that two starts never run side by side, and once the app is
+/// closing.
+fn restart_engine(
+    engine: &SharedEngine,
+    agents: &SharedAgents,
+    relay: &SharedRelay,
+    settings: Result<EngineSettings, String>,
+) -> Result<(), String> {
+    let old = {
+        let mut state = engine
+            .lock()
+            .map_err(|_| "The app lost track of the engine.".to_owned())?;
+        match *state {
+            EngineState::Starting => {
+                return Err("The engine is still starting. Try again in a moment.".to_owned())
+            }
+            EngineState::Stopped => return Err("The app is closing.".to_owned()),
+            EngineState::Running(_) | EngineState::Failed(_) => {}
+        }
+        std::mem::replace(&mut *state, EngineState::Starting)
+    };
+    relay.close_all();
+    // Dropping a running engine stops it and waits until it is gone.
+    drop(old);
+    if let (Ok(settings), Ok(mut agents)) = (&settings, agents.lock()) {
+        agents.clone_from(&settings.agents);
+    }
+    start_engine(Arc::clone(engine), settings);
+    Ok(())
+}
+
+/// The agents, and the model the user chose for each that has one.
+#[tauri::command]
+fn model_choices(store: tauri::State<'_, SharedStore>) -> Result<models::Choices, String> {
+    let agents = engine::app_agents();
+    with_store(&store, |store| {
+        Ok(models::Choices {
+            choices: models::choices_for(store, &agents),
+            agents: agents.iter().map(|agent| agent.name.clone()).collect(),
+        })
+    })
+}
+
+/// Changes which model an agent uses and starts the engine again with
+/// it. With a model, the agent uses that model of that server, which
+/// must be in the app's list and must list the model now. With none, the
+/// agent goes back to its own model.
+#[tauri::command]
+async fn agent_model_choose(
+    agent: String,
+    chosen: Option<(String, String)>,
+    store: tauri::State<'_, SharedStore>,
+    engine: tauri::State<'_, SharedEngine>,
+    agents: tauri::State<'_, SharedAgents>,
+    relay: tauri::State<'_, SharedRelay>,
+    base: tauri::State<'_, BaseSettings>,
+) -> Result<(), String> {
+    let (store, engine, agents, relay) = (
+        Arc::clone(&store),
+        Arc::clone(&engine),
+        Arc::clone(&agents),
+        Arc::clone(&relay),
+    );
+    let base = base.0.clone();
+    while_asking_servers(move || {
+        let known = engine::app_agents();
+        let choices = with_store(&store, |store| {
+            match &chosen {
+                Some((address, model)) => {
+                    models::pick(store, &known, &agent, address, model, SERVER_LIMIT)?;
+                }
+                None => store.forget_model(&agent)?,
+            }
+            Ok(models::choices_for(store, &known))
+        })?;
+        restart_engine(
+            &engine,
+            &agents,
+            &relay,
+            settings_with_choices(&base, &choices),
+        )
+    })
+    .await
+}
+
 /// Whether Claude Code is on this computer (feature F-PROV-3). The app
 /// looks for the program by name and does nothing else with it.
 #[tauri::command]
@@ -472,6 +576,8 @@ pub fn run() {
             notes_load,
             notes_save,
             claude_code_status,
+            model_choices,
+            agent_model_choose,
             local_servers,
             local_server_add,
             local_server_remove,
@@ -498,6 +604,12 @@ pub fn run() {
                 }
                 Err(_) => (store, None),
             };
+            // The models the user chose for the agents, read before the
+            // engine's settings are written.
+            let choices = store
+                .as_ref()
+                .map(|store| models::choices_for(store, &engine::app_agents()))
+                .unwrap_or_default();
             app.manage(SharedStore::new(Mutex::new(store)));
             // Kept until the app ends.
             app.manage(running);
@@ -520,6 +632,12 @@ pub fn run() {
                     Ok(text) => engine::with_test_models(settings, &text),
                     Err(_) => Ok(settings),
                 });
+
+            // An agent the user chose a model for gets that model, and
+            // the engine is told of the server it comes from.
+            let base = settings;
+            let settings = settings_with_choices(&base, &choices);
+            app.manage(BaseSettings(base));
 
             if let (Ok(settings), Ok(mut agents)) = (&settings, agents_at_setup.lock()) {
                 agents.clone_from(&settings.agents);
@@ -616,6 +734,92 @@ mod tests {
     }
 
     /// Once the app is told to stop, a slow start cannot bring the engine back.
+    #[test]
+    fn the_engine_is_not_started_again_while_it_is_starting_or_once_the_app_closes() {
+        use super::{restart_engine, SharedAgents, SharedRelay};
+        let (agents, relay) = (SharedAgents::default(), SharedRelay::default());
+        let no_settings = || Err("unused".to_owned());
+
+        // Still starting: a second start beside the first is refused.
+        let engine = SharedEngine::default();
+        let why = restart_engine(&engine, &agents, &relay, no_settings()).unwrap_err();
+        assert!(why.contains("still starting"), "{why}");
+        assert!(matches!(*engine.lock().unwrap(), EngineState::Starting));
+
+        // The app is closing: nothing is started.
+        stop_engine(&engine);
+        let why = restart_engine(&engine, &agents, &relay, no_settings()).unwrap_err();
+        assert!(why.contains("closing"), "{why}");
+        assert!(matches!(*engine.lock().unwrap(), EngineState::Stopped));
+    }
+
+    #[test]
+    fn an_engine_that_failed_can_be_started_again_and_says_why_if_it_fails_again() {
+        use super::{restart_engine, SharedAgents, SharedRelay};
+        let (agents, relay) = (SharedAgents::default(), SharedRelay::default());
+        let engine = SharedEngine::default();
+        *engine.lock().unwrap() = EngineState::Failed("the first reason".to_owned());
+
+        restart_engine(
+            &engine,
+            &agents,
+            &relay,
+            Err("the second reason".to_owned()),
+        )
+        .expect("started again");
+
+        // The start runs in the background and records how it went.
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if let EngineState::Failed(why) = &*engine.lock().unwrap() {
+                assert_eq!(why, "the second reason");
+                break;
+            }
+            assert!(std::time::Instant::now() < limit, "the start never ended");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn the_settings_with_choices_keep_everything_else_as_it_was() {
+        use super::settings_with_choices;
+        use crate::engine::{app_agents, EngineSettings};
+        use crate::local::Kind;
+        use crate::models::Choice;
+        let base = Ok(EngineSettings {
+            supervisor: "supervisor".into(),
+            program: "program".into(),
+            home: "home".into(),
+            pretend_user_home: None,
+            agents: app_agents(),
+            test_provider: None,
+            local_providers: Vec::new(),
+        });
+        let choice = Choice {
+            agent: "second".to_owned(),
+            kind: Kind::Ollama,
+            address: "http://127.0.0.1:11434".to_owned(),
+            model: "llama4:latest".to_owned(),
+        };
+
+        let changed = settings_with_choices(&base, &[choice]).expect("settings");
+        let same = settings_with_choices(&base, &[]).expect("settings");
+
+        assert_eq!(same.agents, app_agents());
+        assert!(same.local_providers.is_empty());
+        assert_eq!(changed.agents[0], app_agents()[0]);
+        assert_eq!(
+            changed.agents[1].model,
+            "ollama-127-0-0-1-11434/llama4:latest"
+        );
+        assert_eq!(changed.local_providers.len(), 1);
+        assert_eq!(changed.home, std::path::PathBuf::from("home"));
+        assert_eq!(
+            settings_with_choices(&Err("no folder".to_owned()), &[]).unwrap_err(),
+            "no folder"
+        );
+    }
+
     #[test]
     fn stopping_is_final() {
         let shared = SharedEngine::default();

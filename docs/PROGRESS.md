@@ -381,4 +381,5 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: Pull request 35: the second re-run of "Installer for macOS" was cancelled for lack of a runner as well (annotation read); third and last re-run started.
 - 2026-12-24: T0.4-04 begun with its local half, on a branch that starts from T0.4-07's. First piece only: an engine test shows the engine using a local server's model by the server's own name for it (D63). Three trial engines, each inside a test with a time limit and stopped by the same command, were used to find that out first. Choosing a model on the screen and starting the engine again are still to do.
 - 2026-12-24: Pull request 35: the third re-run of "Installer for macOS" was cancelled for lack of a runner too (annotation read). Three re-runs made, none got a runner; no fourth. Recorded under "Waiting on Joshua". Not merged.
+- 2026-12-24: T0.4-04, local half, the backend: a chosen model is kept, checked against the server's own list, written into the engine's settings, and the engine is started again (D63). Tests written with the code. Local checks passed. The screen and the UI test are next.
 
