@@ -4,7 +4,132 @@ Author: Joshua Walderbach
 
 The ordered task list for the current stage. Each task follows the cycle in section 4 of `docs/BUILD_PLAN.md`. A task is done only when every check listed under it passes.
 
-Status: stage 0.4 is the current stage. The agent wrote its list on 2026-12-24 under Joshua's standing rules (top of `docs/PROGRESS.md`) and works through it without waiting. Stages 0.1 to 0.3 are complete; their lists stay below as the record.
+Status: stage 0.5 is the current stage. The agent wrote its list on 2026-12-24 under Joshua's standing rules (top of `docs/PROGRESS.md`) and works through it without waiting. Stages 0.1 to 0.4 are complete, with two tasks of stage 0.4 carried over that wait on Joshua; their lists stay below as the record.
+
+## Stage 0.5 Agents and the main window
+
+Covers F-AGT-1 to F-AGT-5, F-CHAT-1 and F-CHAT-2 (build plan section 7, stage 0.5): the lineup, starter roles, custom agents, a model per agent, handoffs by summary, chat in one window, and reviewing changes as diffs. Under the faster rules (D70) up to three related tasks share a pull request; the groups are named at each task.
+
+Working choices for this stage, each to be confirmed by its task and recorded in `docs/DECISIONS.md`:
+
+- **Agents belong to a project and live in the app's database.** The two fixed agents of stage 0.2, and the two model names fixed in the code, go. The engine learns the agents from the settings the app writes before it starts (D45); a change of agents starts the engine again, as a change of model does now.
+- **Safe by default stays as it is.** Every agent is written with the one rule to ask about everything (D45). This stage gives no agent any permission. Permissions are stage 0.6. So an agent that wants to write a file or fetch a page asks first, and the tests answer for it.
+- **The four stats are stage 0.8.** The lineup has a place for each of the four and says "not rated yet" in it until the ratings file exists (F-MOD-1, F-MOD-2). The spec's test for F-AGT-1 is held in full only then; this is said in the stage summary.
+- **A recommended model, without a list of models in the app.** F-AGT-2 wants each starter agent to have a recommended model for the providers the user connected. Recommendations by rating are stage 0.8. Until then the rule is plain: the first model the first connected provider lists, the same for all four, and the screen says that it is only a first pick. With no provider connected the agents have no model and the screen says to connect one.
+- **Handoffs and diffs are the engine's own where it has them.** The engine can summarise a session, and it records the changes a session made to files and can take them back (`session.compact`, `session.diff`, `session.revert` in its client). Each of the two tasks begins with a short trial of what the engine really does, on a time limit, before anything is built on it.
+- **Function before looks** (spec principle 3). The main window gets its real arrangement: projects at the side, the lineup, the chat, the changes to review. It gets no styling beyond what makes it usable. Every term on it has a short explanation one tap away (principle 2).
+- **No new dependency is expected.** A diff is shown from the patch text the engine gives. If one turns out to be needed, its license is checked first, as always.
+
+### T0.5-00 Task list for stage 0.5
+
+- Serves: build plan section 4.
+- Work: this list. No code.
+- Checks: the full checks pass.
+- Status: done in its pull request (D71).
+
+### T0.5-01 Agents in the database
+
+- Serves: F-AGT-3, F-AGT-4.
+- Pull request: with T0.5-02 and T0.5-03.
+- Work: a table of agents, each belonging to a project: a name, a role in a few words, instructions, and the model chosen for it (a server or provider and a model name, as choices are kept now). The engine's settings are written from the agents of every project, each with its instructions and its model, under a name the engine takes that is unique across projects. The choices kept for the two fixed agents are carried over or dropped, whichever the task finds right, and that is recorded. Tests first.
+- Checks:
+  - An agent saved in one project is not listed in another.
+  - The engine, started with the settings, lists each agent with its own model and its own instructions.
+  - A database from stage 0.4 is brought up to the new layout and keeps its projects, conversations and notes.
+  - Nothing but the "ask" rule is written for any agent.
+- Status: open
+
+### T0.5-02 Starter roles
+
+- Serves: F-AGT-2.
+- Pull request: with T0.5-01 and T0.5-03.
+- Work: a new project is given four agents: planner, coder, reviewer and researcher, each with instructions written for the role in plain words. Each gets the first pick of model described above. Projects that exist already are given the four when they are next opened, if they have no agents.
+- Checks:
+  - The spec's test: a new project has the four agents and each has a model assigned, given a connected provider (a stand-in).
+  - With no provider connected, the four exist without a model and the screen says what to do.
+  - No model name is in the app's code.
+- Status: open
+
+### T0.5-03 Custom agents
+
+- Serves: F-AGT-3.
+- Pull request: with T0.5-01 and T0.5-02.
+- Work: add, rename, edit and remove an agent on a plain screen, and write its instructions. Removing asks first and says that the agent's past replies stay in the conversation. A name must be unique in its project.
+- Checks:
+  - The spec's test: a user-created agent can be selected and answers using its own instructions. The stand-in model reports the instructions it was sent.
+  - A renamed agent keeps its instructions and its model. A removed agent can no longer be chosen, and its earlier replies are still shown.
+  - UI test in the real app: add an agent, write its instructions, send it a message.
+- Status: open
+
+### T0.5-04 A model for each agent
+
+- Serves: F-AGT-4.
+- Pull request: with T0.5-05 and T0.5-06.
+- Work: one dropdown for each agent, holding every model the connected providers and servers list now, grouped by where it comes from. It replaces the "Use for ..." buttons of stage 0.4. Changing one agent's model changes nothing for the others.
+- Checks:
+  - The spec's test: two agents set to different models each record their own model on their steps.
+  - Changing one agent's model leaves every other agent's model as it was, in the database and in the engine's settings.
+  - A model that its provider no longer lists is shown as such, not silently replaced.
+- Status: open
+
+### T0.5-05 The lineup
+
+- Serves: F-AGT-1.
+- Pull request: with T0.5-04 and T0.5-06.
+- Work: the main screen shows the open project's agents side by side, each with its role, its model and four places for its stats, which say "not rated yet" until stage 0.8. Each term has a short explanation one tap away.
+- Checks:
+  - Every agent of the project appears with its role, its model and the four places.
+  - An agent added or removed appears or goes without a restart of the app.
+  - UI test in the real app.
+- Status: open
+
+### T0.5-06 One window, and speaking to an agent by name
+
+- Serves: F-CHAT-1.
+- Pull request: with T0.5-04 and T0.5-05.
+- Work: the main window's arrangement: projects at the side, the lineup, the chat, and the Providers part reached from the same window. A message can be addressed to an agent by name, by beginning it with the name after an at sign or by picking the agent in the lineup. A message addressed to nobody goes to the agent that answered last.
+- Checks:
+  - The spec's test: a message addressed to the reviewer is answered by the reviewer.
+  - A name that is no agent's is said to be unknown before anything is sent.
+  - Everything the earlier stages' UI tests look at is still there.
+- Status: open
+
+### T0.5-07 Handoffs by summary
+
+- Serves: F-AGT-5.
+- Pull request: with T0.5-08.
+- Work: first a trial of what the engine offers for passing work on and for summarising, recorded in `docs/DECISIONS.md`. Then: the user, or an agent's reply, passes the work to another agent; that agent is sent a summary of what was done and what is asked, not the transcript. The summary is shown in the conversation, so the user sees what was passed on.
+- Checks:
+  - The spec's test: the request the second agent receives is shorter than the first agent's full transcript and contains the summary. The stand-in model reports what it received.
+  - The handoff is recorded in the conversation and is still there after a restart.
+- Status: open
+
+### T0.5-08 Reviewing changes
+
+- Serves: F-CHAT-2.
+- Pull request: with T0.5-07.
+- Work: first a trial of the engine's record of changed files and of taking a change back. Then: the files an agent changed in a turn are listed with their diff; each can be accepted or rejected; a rejected file goes back to what it held before. The agent still has to ask before it writes at all (stage 0.6 gives the user more to say about that); the tests answer the question for it.
+- Checks:
+  - The spec's test: a rejected file is restored to its previous contents, byte for byte. A new file that is rejected is gone.
+  - An accepted file keeps the change. Rejecting one file leaves the others as they are.
+  - Nothing outside the project's folder is ever written or restored.
+  - UI test in the real app with the stand-in model changing two files.
+- Status: open
+
+### T0.5-09 End of the stage
+
+- Serves: build plan section 7, "Each stage ends with a tag".
+- Work: write the stage summary in `docs/PROGRESS.md`. Set the version to 0.5.0. Tag `v0.5.0`. The task list for stage 0.6 is the next task.
+- Checks:
+  - Every task above is done, or is recorded as waiting on Joshua.
+  - "Checks on macOS" passed on the last commit of the stage's last pull request, and every open Codex finding is fixed or listed (D70).
+  - The tag's run produced both installers.
+- Status: open
+
+### Carried over from stage 0.4
+
+- **T0.4-07, second half: using Claude Code.** Waits on Joshua for spec question Q3. Built when he answers, in whatever stage is current then.
+- **T0.4-08: real dollar figures with a per-token key.** Waits on Joshua for a key. Run once, by hand, with him.
 
 ## Stage 0.4 Providers and keys
 

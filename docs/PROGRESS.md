@@ -31,7 +31,7 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 - **Every trial server must be stopped by the same command that started it, or run on a time limit, so that none is left running** (Joshua, 2026-12-23). The sandbox refuses signals to a process that an earlier command started, and it hides such processes from `pgrep` and `lsof`. For the engine, use `scripts/test-support/test-engine.ts`: its runner stops the engine when the script that started it ends, however it ends, and after five minutes in any case.
 - **The engine fetches its makers' public list of models when the app starts it** (Joshua, 2026-12-24, after the trial in D64). Engines started by tests do not: no test reaches the network. The earlier instruction to keep the fetch off (2026-12-23) is replaced by this.
 - **How the interface calls the backend is settled** (Joshua, 2026-12-23): as recorded in D41, through the door Tauri gives the page, without Tauri's JavaScript library.
-- Next: T0.5-00, the task list for stage 0.5.
+- Next: stage 0.5 Agents and the main window. Its task list is in `docs/TASKS.md` (D71). First: T0.5-01 to T0.5-03, agents in the database, starter roles, custom agents.
 - When waiting for GitHub, watch the run with a plain `gh` command; if a timer is declined, check again every few minutes (Joshua, 2026-12-23).
 - Engine files (found on 2026-12-23): OpenCode 2.6.6 is published two ways. As npm packages, one per system, `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`, MIT, no install script, about 235 MB and 274 MB unpacked, from `registry.npmjs.org`, which the sandbox already allows. And as files on the GitHub release `v2.6.6` of `anomalyco/opencode`, with SHA-256 checksums, which `github.com` hands on to `release-assets.githubusercontent.com`, an address not on the list. The task list uses the npm packages.
 - State: every task of stage 0.1 is done. The app starts its own engine, shows a plain chat screen with two agents on two models, and can read a session's record.
@@ -70,6 +70,9 @@ Hand checks, for when you have a moment (they hold up nothing):
 ## Decisions for Joshua to review
 
 One line for each decision the agent made without waiting (standing rule 2). The detail is in `docs/DECISIONS.md`.
+
+- D71: the task list for stage 0.5. Two choices to look at: the four stats in the lineup say "not rated yet" until stage 0.8, and a starter agent's "recommended model" is simply the first model the first connected provider lists until the ratings exist.
+- D70, continued: a stage tag goes on the merge commit of the stage's last pull request, whose last commit "Checks on macOS" passed on; the two hold the same files.
 
 - D69: the ChatGPT sign-in stays in the engine's own data. Joshua looked on 2026-12-24: fine as it is. The two fixed model names also stay until a model is chosen.
 - D68: providers with a key have a plain screen; a key is typed into a password field and is never kept by the screen.
@@ -460,4 +463,5 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: Pull request 38 merged (`9507d8a`); both "Checks on Windows" and "Checks on macOS" passed on it, the macOS UI tests and the real macOS keychain included. Codex on pull request 39, two findings, both fixed as the first item of the next pull request. The important one: a provider that repeats the key in its answer got it back to the engine, and so into the chat and the saved conversation; the app now takes the key out of everything a provider sends back, headers and body, also when it arrives in pieces. The other: a message could be sent while a model change was still being checked, and the restart then cut its reply short; the chat is now away from the moment a change begins.
 - 2026-12-24: Pull request 39 merged (`acc3369`): "Checks on Windows" passed with the new UI tests for providers and for the ChatGPT section; "Checks on macOS" was cancelled for lack of a machine and was not waited for (D70).
 - 2026-12-24: T0.4-09. The stage summary, and the version 0.4.0 in its five places. The tag `v0.4.0` is made after the merge, and only once "Checks on macOS" has passed on this pull request's last commit (D70).
+- 2026-12-24: T0.5-00. The task list for stage 0.5 (D71). No code.
 
