@@ -464,3 +464,5 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: Pull request 39 merged (`acc3369`): "Checks on Windows" passed with the new UI tests for providers and for the ChatGPT section; "Checks on macOS" was cancelled for lack of a machine and was not waited for (D70).
 - 2026-12-24: T0.4-09. The stage summary, and the version 0.4.0 in its five places. The tag `v0.4.0` is made after the merge, and only once "Checks on macOS" has passed on this pull request's last commit (D70).
 - 2026-12-24: Codex on pull request 40, one finding, right, fixed in the same pull request because it is the one the tag goes on: taking the chat away during a model change threw away a message that was typed and not yet sent, also when the change was refused. The chat now stays, and only sending waits. Known and left as it was before: when a model change goes through, the engine starts again and the chat is rebuilt, so a message typed and not sent is lost then, as it has been since a model could first be changed. It is listed for stage 0.5, which rebuilds the window (T0.5-06).
+- 2026-12-24: T0.5-00. The task list for stage 0.5 (D71). No code.
+
