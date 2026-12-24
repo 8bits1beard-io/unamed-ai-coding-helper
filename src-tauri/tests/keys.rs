@@ -169,6 +169,8 @@ fn settings(folder: &Path, outbound: &Outbound) -> EngineSettings {
             pass: Some(outbound.pass().to_owned()),
         }],
         fetch_catalogue: false,
+        instructions: Vec::new(),
+        test_models: Vec::new(),
     }
 }
 

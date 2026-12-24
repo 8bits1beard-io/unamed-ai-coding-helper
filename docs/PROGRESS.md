@@ -4,6 +4,39 @@ Author: Joshua Walderbach
 
 The running log. Read this first on every pass. It must always be current enough that a fresh session can continue from it alone.
 
+## Handoff (2026-12-24, written when Joshua moved to another machine)
+
+Delete this section once work has started again on the new machine.
+
+**State.** `main` is at the merge of pull request 40 and carries the tag `v0.4.0`. Nothing is stashed. Every commit of every local branch is on GitHub.
+
+**Open branches and pull requests, in order.**
+
+1. `task/T0.5-00-task-list`, pull request 41: the task list for stage 0.5 (D71) and the record of the tag. When this was written, "Secret scan" had passed and "Checks on Windows" was still waiting for a machine. Merge it when "Checks on Windows" passes (rule 7), confirm with `gh pr view 41 --json state,mergeCommit`, then `git fetch origin main:main`.
+2. `task/T0.5-01-agents`, no pull request yet. It is built on top of the branch of pull request 41 and holds this note. Two commits:
+   - T0.5-01 and T0.5-02, backend: the table of agents and the four starter roles (D72). Complete, with tests.
+   - **Work in progress**, marked so in its message: the engine's settings are built from the agents in the database (with instructions; an agent may have no model), the commands `agents_list`, `agent_add`, `agent_change`, `agent_remove` and `engine_take_agents` exist, the chat and the three model sections can show an agent's own name, and `src/agents.tsx` (the agents screen) is written. The local `npm run check` passes on it. **It is not ready for a pull request**, and the UI tests on GitHub would fail on it: see the next step.
+
+**Next step, on `task/T0.5-01-agents`.**
+
+1. Write `src/agents.test.tsx` (the screen and `createAgents` with a pretend backend; nothing tests them yet).
+2. Wire the interface in `src/App.tsx`: `Chat` reads `agents_list` for its project in place of `engine_agents` and maps each agent to `{name: engine, label: name, model}`; `OpenProject` shows `Agents`; after `project_add` the interface calls `engine_take_agents` and reports the restart (refused while a reply is arriving); the three model sections read their choices again when the open project or its agents change; the chat is shown anew after an agent is renamed.
+3. Add tests for what changed in `src/chat.tsx` (an agent with no model cannot be written to; the turn keeps the name the user read) and for the names in the model sections.
+4. Update the UI tests: the agents are no longer `first` and `second` but the starters. `planner` gets the stand-in's first model and `coder` its second, so `first` becomes `planner` and `second` becomes `coder`; select by `data-agent`, and let `readChosenAgent` in `ui-tests/support.ts` read `data-agent`. Each change is a new name for the same expectation, and the commit message must say so. Add a UI test that adds, renames and removes an agent.
+5. T0.5-03 checks, tracking files (`docs/TASKS.md`, `CHANGELOG.md`, D72 continued for the engine side: `agent-<number>`, instructions as `system`, no model until one is chosen, the test build's models given in turn), then the pull request for T0.5-01 to T0.5-03.
+
+Found on the way and to be recorded in D72 continued: the engine lists its own rules for an agent first and the app's "ask about everything" after them, and the later rule wins (D45); `scripts/store.test.ts` fixes the shape of `project_add`, which is why the restart after adding a project is its own command.
+
+**Still to be read.** The installer run of the tag `v0.4.0` (run 51648203274): "Installer for Windows" succeeded; "Installer for macOS" was still waiting for a machine. Record the outcome under T0.4-09 (rule 6 if it is cancelled).
+
+**Only on the old Mac, to be set up again on the new machine.**
+
+- **Claude Code user settings** (the file `settings.json` in the `.claude` folder of Joshua's home folder): the sandbox is on, and the list of network addresses that sandboxed commands may reach is there (the npm registry, GitHub, the Rust package sources and the others added during stages 0.1 to 0.4). Joshua copies that file across by hand; it is not in the repository and an agent must not write it. The project's own settings and the guard are in the repository.
+- **Sign-ins, by Joshua himself:** the GitHub command line tool (for pushes, pull requests and runs), git's name and email for commits, and Claude Code's own sign-in.
+- **Tools:** Node 26.15.1 with npm 11.21.3, Rust 1.100.1 through rustup (`rust-toolchain.toml` picks it, with rustfmt and clippy), and the GitHub command line tool. Then `npm ci` in the repository; the first `npm run build` places the engine (OpenCode 2.6.6, from the npm registry). gitleaks is not installed locally: the secret scan runs on GitHub.
+- **The app's own data** (not needed to continue the work): on macOS under `Library/Application Support/io.github.8bits1beard-io.agents-app/` in the home folder, with the database and the engine's folder, which holds the ChatGPT sign-in made on 2026-12-23. That sign-in is not copied; Joshua signs in again on the new machine if a hand check needs it. Keys saved in the old Mac's keychain stay there.
+- **Claude Code's session memory and the scratch folder** are not carried over. Nothing in the scratch folder is still needed: the saved patches there were applied on 2026-12-23, and commit messages and pull request texts are on GitHub. `docs/pending/` holds everything that waits for Joshua.
+
 ## Standing rules (Joshua, 2026-12-23)
 
 Every pass follows these. They replace the earlier instructions to stop after a task or a stage.
@@ -467,4 +500,4 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: T0.5-00. The task list for stage 0.5 (D71). No code.
 - 2026-12-24: Pull request 40 merged (`1cfcb43`). On its last commit (`2d8ea3a`) "Checks on Windows" and "Checks on macOS" both passed, and Codex reviewed that commit with no findings. The merge commit holds the same files as that commit. Tag `v0.4.0` made on the merge commit and pushed; the installers are built by the tag's run.
 - 2026-12-24: T0.5-01, first piece: the table of agents and the four starter roles, in the backend (D72). Nothing uses them yet.
-
+- 2026-12-24: Handoff. Joshua moves to another machine; the state and the next step are at the top of this file. T0.5-01 is part done on `task/T0.5-01-agents`, with a commit marked as work in progress.

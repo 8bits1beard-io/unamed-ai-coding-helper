@@ -405,7 +405,10 @@ pub fn pick(
 /// the model chosen for each that has one.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Choices {
+    /// The open project's agents, by the names the engine knows them by.
     pub agents: Vec<String>,
+    /// The name the user gave each of them.
+    pub names: std::collections::BTreeMap<String, String>,
     pub choices: Vec<Choice>,
     /// The choices of models from providers with a key.
     pub keyed: Vec<KeyedChoice>,

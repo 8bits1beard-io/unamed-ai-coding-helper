@@ -18,10 +18,18 @@ import {
 
 /** An agent the screen offers, as the backend names it. */
 export type ChatAgent = {
+  /** The name the engine knows the agent by. */
   name: string;
-  /** The provider and the model, as "provider/model". */
+  /** The provider and the model, as "provider/model". Empty for none. */
   model: string;
+  /** The name the user gave the agent. Left out, it is `name`. */
+  label?: string;
 };
+
+/** The name of an agent as a person reads it. */
+export function labelOf(agent: ChatAgent): string {
+  return agent.label ?? agent.name;
+}
 
 /** One message and what came back. */
 export type Turn = {
@@ -163,12 +171,14 @@ export function createChat(
   async function send(text: string, agentName: string): Promise<void> {
     const agent = agents.find((known) => known.name === agentName);
     const question = text.trim();
-    if (agent === undefined || question === "") {
+    // An agent with no model cannot answer, so nothing is sent to it.
+    if (agent === undefined || question === "" || agent.model === "") {
       return;
     }
 
+    // The turn keeps the name the user read, as it was when it was sent.
     const turn: Turn = {
-      agent: agent.name,
+      agent: labelOf(agent),
       model: agent.model,
       question,
       reply: "",
@@ -194,7 +204,7 @@ export function createChat(
     if (saver !== undefined) {
       try {
         saved = await saver.begin({
-          agent: agent.name,
+          agent: labelOf(agent),
           model: agent.model,
           question,
         });
@@ -441,9 +451,13 @@ export function ChatScreen({
     [conversations, agents, folder, saver, earlier, underWay, notes],
   );
 
+  // An agent that has no model yet cannot be written to.
+  const withoutModel =
+    agents.find((agent) => agent.name === chosen)?.model === "";
+
   const send = () => {
     const text = draft;
-    if (busy || paused || text.trim() === "") {
+    if (busy || paused || withoutModel || text.trim() === "") {
       return;
     }
     setBusy(true);
@@ -463,10 +477,12 @@ export function ChatScreen({
               type="radio"
               name="agent"
               value={agent.name}
+              data-agent={labelOf(agent)}
               checked={chosen === agent.name}
               onChange={() => setChosen(agent.name)}
             />
-            {agent.name} ({agent.model})
+            {labelOf(agent)} (
+            {agent.model === "" ? "no model yet" : agent.model})
           </label>
         ))}
       </fieldset>
@@ -478,9 +494,19 @@ export function ChatScreen({
           rows={3}
         />
       </label>
-      <button type="button" onClick={send} disabled={busy || paused}>
+      <button
+        type="button"
+        onClick={send}
+        disabled={busy || paused || withoutModel}
+      >
         Send
       </button>
+      {withoutModel ? (
+        <p data-part="no-model">
+          This agent has no model yet. Choose one for it further down this page,
+          then write to it.
+        </p>
+      ) : null}
       {paused ? (
         <p data-part="sending-paused">
           A model is being changed. You can send when that is done.

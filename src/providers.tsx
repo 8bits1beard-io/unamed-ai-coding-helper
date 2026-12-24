@@ -45,6 +45,8 @@ export type ProvidersView = {
   loaded: boolean;
   /** The agents a model can be chosen for. */
   agents: string[];
+  /** The name the user gave each agent, by the engine's name for it. */
+  names?: Record<string, string>;
   choices: KeyedChoice[];
   /** Each provider's models, by the provider's id. */
   models: Record<string, Listing>;
@@ -120,6 +122,7 @@ export function createProviders(
     const providers = (await call("providers_list")) as Provider[];
     const found = (await call("model_choices")) as {
       agents: string[];
+      names?: Record<string, string>;
       keyed?: KeyedChoice[];
     };
     // What was known of a provider that is gone, or has no key now, goes.
@@ -132,6 +135,7 @@ export function createProviders(
       providers,
       models,
       agents: found.agents,
+      names: found.names ?? {},
       choices: found.keyed ?? [],
       loaded: true,
     });
@@ -318,6 +322,7 @@ export function Providers({
   const [address, setAddress] = useState("");
   const [key, setKey] = useState("");
   const still = view.working || view.choosing;
+  const nameOfAgent = (agent: string) => view.names?.[agent] ?? agent;
   const nameOf = (id: string) =>
     view.providers.find((provider) => provider.id === id)?.name ?? id;
 
@@ -407,7 +412,7 @@ export function Providers({
                             key={agent}
                             type="button"
                             data-action="use-model"
-                            data-agent={agent}
+                            data-agent={nameOfAgent(agent)}
                             data-model={model}
                             onClick={() => onChoose(agent, provider.id, model)}
                             disabled={
@@ -420,7 +425,7 @@ export function Providers({
                               )
                             }
                           >
-                            {`Use for ${agent}`}
+                            {`Use for ${nameOfAgent(agent)}`}
                           </button>
                         ))}
                       </li>
@@ -435,12 +440,12 @@ export function Providers({
       {view.choices.length === 0 ? null : (
         <ul data-part="choices">
           {view.choices.map((choice) => (
-            <li key={choice.agent} data-agent={choice.agent}>
-              {`${choice.agent} uses ${choice.model} from ${nameOf(choice.provider)}. `}
+            <li key={choice.agent} data-agent={nameOfAgent(choice.agent)}>
+              {`${nameOfAgent(choice.agent)} uses ${choice.model} from ${nameOf(choice.provider)}. `}
               <button
                 type="button"
                 data-action="own-model"
-                data-agent={choice.agent}
+                data-agent={nameOfAgent(choice.agent)}
                 onClick={() => onGiveBack(choice.agent)}
                 disabled={still}
               >

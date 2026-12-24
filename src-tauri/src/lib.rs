@@ -217,6 +217,10 @@ async fn project_choose_folder(
 }
 
 /// Makes a project, with this name, of the folder the user chose.
+///
+/// The project is given its four starter agents (feature F-AGT-2). The
+/// engine does not know them until it is started again, which the
+/// interface asks for next (see `engine_take_agents`).
 #[tauri::command]
 fn project_add(
     name: String,
@@ -225,8 +229,165 @@ fn project_add(
     data: tauri::State<'_, DataFolder>,
 ) -> Result<Project, String> {
     with_store(&store, |store| {
-        projects::add_chosen(store, &chosen, &name, &data.0)
+        let project = projects::add_chosen(store, &chosen, &name, &data.0)?;
+        store.give_starters(project.id)?;
+        Ok(project)
     })
+}
+
+/// Starts the engine again with the agents as the database has them
+/// now, once it has finished starting. Asked for after a project was
+/// added. Open replies are closed by it, so the interface does not ask
+/// while one is arriving.
+#[tauri::command]
+async fn engine_take_agents(
+    store: tauri::State<'_, SharedStore>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, restarting, keyed) = (
+        Arc::clone(&store),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
+    );
+    while_asking_servers(move || restarting.with_what_is_stored(&store, &keyed)).await
+}
+
+/// An agent as the interface is shown it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+struct AgentShown {
+    id: i64,
+    /// The name the engine knows it by, which a message is sent to.
+    engine: String,
+    /// The name the user gave it.
+    name: String,
+    role: String,
+    instructions: String,
+    /// The model it uses now, as "provider/model", or empty for none.
+    model: String,
+}
+
+fn shown(agent: agents::Agent, running: &[AgentSetting]) -> AgentShown {
+    let engine = agent.engine_name();
+    AgentShown {
+        model: running
+            .iter()
+            .find(|known| known.name == engine)
+            .map(|known| known.model.clone())
+            .unwrap_or_default(),
+        id: agent.id,
+        engine,
+        name: agent.name,
+        role: agent.role,
+        instructions: agent.instructions,
+    }
+}
+
+/// A project's agents (features F-AGT-1 and F-AGT-3), each with the
+/// model the engine was started with for it.
+#[tauri::command]
+fn agents_list(
+    project: i64,
+    store: tauri::State<'_, SharedStore>,
+    running: tauri::State<'_, SharedAgents>,
+) -> Result<Vec<AgentShown>, String> {
+    let running = running
+        .lock()
+        .map(|agents| agents.clone())
+        .unwrap_or_default();
+    with_store(&store, |store| {
+        Ok(store
+            .agents_of(project)?
+            .into_iter()
+            .map(|agent| shown(agent, &running))
+            .collect())
+    })
+}
+
+/// Adds an agent to a project and starts the engine again so that it
+/// knows the agent (feature F-AGT-3).
+#[tauri::command]
+async fn agent_add(
+    project: i64,
+    name: String,
+    role: String,
+    instructions: String,
+    store: tauri::State<'_, SharedStore>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<AgentShown, String> {
+    let (store, restarting, keyed) = (
+        Arc::clone(&store),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
+    );
+    while_asking_servers(move || {
+        restarting.ready()?;
+        let added = with_store(&store, |store| {
+            store.add_agent(project, &name, &role, &instructions)
+        })?;
+        restarting.with_what_is_stored(&store, &keyed)?;
+        Ok(shown(added, &[]))
+    })
+    .await
+}
+
+/// Changes an agent's name, role and instructions. The engine is started
+/// again only if the instructions changed: it knows nothing of the name
+/// or the role.
+#[tauri::command]
+async fn agent_change(
+    id: i64,
+    name: String,
+    role: String,
+    instructions: String,
+    store: tauri::State<'_, SharedStore>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<bool, String> {
+    let (store, restarting, keyed) = (
+        Arc::clone(&store),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
+    );
+    while_asking_servers(move || {
+        let before = with_store(&store, |store| store.agent(id))?
+            .ok_or_else(|| "There is no such agent.".to_owned())?;
+        let told_anew = before.instructions != instructions;
+        if told_anew {
+            restarting.ready()?;
+        }
+        with_store(&store, |store| {
+            store.change_agent(id, &name, &role, &instructions)
+        })?;
+        if told_anew {
+            restarting.with_what_is_stored(&store, &keyed)?;
+        }
+        Ok(told_anew)
+    })
+    .await
+}
+
+/// Removes an agent and starts the engine again without it. What the
+/// agent said stays in the conversation.
+#[tauri::command]
+async fn agent_remove(
+    id: i64,
+    store: tauri::State<'_, SharedStore>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, restarting, keyed) = (
+        Arc::clone(&store),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
+    );
+    while_asking_servers(move || {
+        restarting.ready()?;
+        with_store(&store, |store| store.remove_agent(id))?;
+        restarting.with_what_is_stored(&store, &keyed)
+    })
+    .await
 }
 
 /// Tells the interface which projects there are and which one is open.
@@ -308,6 +469,10 @@ fn notes_save(
 /// be started again when a choice changes.
 struct BaseSettings(Result<EngineSettings, String>);
 
+/// The longest wait for the engine to finish starting before it is
+/// started again for a change that is already made.
+const STARTING_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
+
 /// Everything needed to start the engine again with other settings.
 struct Restarting {
     engine: SharedEngine,
@@ -328,6 +493,39 @@ impl Restarting {
             .lock()
             .map_err(|_| "The app lost track of the engine.".to_owned())?;
         restart_problem(&state).map_or(Ok(()), Err)
+    }
+
+    /// Waits, for a while, until the engine has finished starting, so
+    /// that it can be started again. Used where the change is already
+    /// made and only the engine has to catch up: a project or an agent
+    /// that was added while the app was still starting.
+    fn wait_until_ready(&self) -> Result<(), String> {
+        let until = std::time::Instant::now() + STARTING_WAIT;
+        loop {
+            match self.ready() {
+                Ok(()) => return Ok(()),
+                Err(problem) if std::time::Instant::now() >= until => return Err(problem),
+                Err(_) => {
+                    let closing = self
+                        .engine
+                        .lock()
+                        .map(|state| matches!(*state, EngineState::Stopped))
+                        .unwrap_or(true);
+                    if closing {
+                        return self.ready();
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+    }
+
+    /// Starts the engine again with the settings as the database has
+    /// them now, once the engine has finished starting.
+    fn with_what_is_stored(&self, store: &SharedStore, keyed: &KeyedState) -> Result<(), String> {
+        self.wait_until_ready()?;
+        let settings = with_store(store, |store| Ok(settings_now(&self.base.0, store, keyed)))?;
+        self.with(settings)
     }
 
     /// Stops the engine and starts it again with these settings.
@@ -372,6 +570,42 @@ impl KeyedState {
     }
 }
 
+/// Agents as the engine is told of them, and what each is told: the
+/// engine's name for the agent, and the text.
+type StoredAgents = (Vec<AgentSetting>, Vec<(String, String)>);
+
+/// The agents of every project as the engine is told of them, and what
+/// each is told. An agent has no model here; the user's choice of one is
+/// put in afterwards. `turn_about` is for tests only (see
+/// `engine::with_test_models`): models given in turn to the agents of
+/// each project. The app passes none.
+fn stored_agents(store: &Store, turn_about: &[String]) -> Result<StoredAgents, String> {
+    let mut agents = Vec::new();
+    let mut instructions = Vec::new();
+    let mut place_in_project = std::collections::BTreeMap::<i64, usize>::new();
+    for agent in store.all_agents()? {
+        let place = place_in_project.entry(agent.project).or_default();
+        let model = if turn_about.is_empty() {
+            String::new()
+        } else {
+            turn_about[*place % turn_about.len()].clone()
+        };
+        *place += 1;
+        instructions.push((agent.engine_name(), agent.instructions.clone()));
+        agents.push(AgentSetting {
+            name: agent.engine_name(),
+            model,
+        });
+    }
+    Ok((agents, instructions))
+}
+
+/// Every agent there is, by the name the engine knows it by, to check a
+/// name the interface gave against.
+fn known_agents(store: &Store) -> Result<Vec<AgentSetting>, String> {
+    Ok(stored_agents(store, &[])?.0)
+}
+
 /// The engine's settings with every choice the user has made put in: the
 /// models from servers on their own machines, and the models from
 /// providers with a key. The app's listener is told the providers there
@@ -381,7 +615,14 @@ fn settings_now(
     store: &Store,
     keyed: &KeyedState,
 ) -> Result<EngineSettings, String> {
-    let agents = engine::app_agents();
+    // The agents of every project, from the database, after any the
+    // settings came with (only tests bring their own).
+    let mut with_agents = base.clone()?;
+    let (stored, instructions) = stored_agents(store, &with_agents.test_models)?;
+    with_agents.agents.extend(stored);
+    with_agents.instructions = instructions;
+    let agents = with_agents.agents.clone();
+    let base = &Ok(with_agents);
     let mut settings = settings_with_choices(base, &models::choices_for(store, &agents))?;
     // A model of OpenAI's, chosen after signing in with a ChatGPT plan.
     models::apply_engines_own(
@@ -457,12 +698,28 @@ fn restart_engine(
 /// The agents, and the model the user chose for each that has one.
 #[tauri::command]
 fn model_choices(store: tauri::State<'_, SharedStore>) -> Result<models::Choices, String> {
-    let agents = engine::app_agents();
     with_store(&store, |store| {
+        // The agents of the project that is open. With none open there
+        // is nobody to choose a model for.
+        let mine = match store.opened_project()? {
+            Some(project) => store.agents_of(project)?,
+            None => Vec::new(),
+        };
+        let agents: Vec<AgentSetting> = mine
+            .iter()
+            .map(|agent| AgentSetting {
+                name: agent.engine_name(),
+                model: String::new(),
+            })
+            .collect();
         Ok(models::Choices {
             choices: models::choices_for(store, &agents),
             keyed: models::keyed_for(store, &agents),
             agents: agents.iter().map(|agent| agent.name.clone()).collect(),
+            names: mine
+                .iter()
+                .map(|agent| (agent.engine_name(), agent.name.clone()))
+                .collect(),
         })
     })
 }
@@ -486,8 +743,8 @@ async fn agent_model_choose(
     );
     while_asking_servers(move || {
         restarting.ready()?;
-        let known = engine::app_agents();
         let settings = with_store(&store, |store| {
+            let known = known_agents(store)?;
             match &chosen {
                 Some((address, model)) => {
                     models::pick(store, &known, &agent, address, model, SERVER_LIMIT)?;
@@ -604,7 +861,7 @@ async fn provider_remove(
             let removed = providers::remove_endpoint(store, keyed.vault.as_ref(), endpoint)?;
             tell_the_listener(store, &keyed)?;
             let mut was_used = false;
-            for choice in models::keyed_for(store, &engine::app_agents()) {
+            for choice in models::keyed_for(store, &known_agents(store)?) {
                 if choice.provider == removed {
                     store.forget_model(&choice.agent)?;
                     was_used = true;
@@ -668,7 +925,8 @@ async fn agent_model_choose_keyed(
         Arc::clone(&keyed),
     );
     while_asking_servers(move || {
-        if !engine::app_agents().iter().any(|known| known.name == agent) {
+        let known = with_store(&store, known_agents)?;
+        if !known.iter().any(|known| known.name == agent) {
             return Err("There is no such agent.".to_owned());
         }
         if let Err(problem) = &keyed.outbound {
@@ -889,7 +1147,8 @@ async fn agent_model_choose_chatgpt(
     restarting: tauri::State<'_, SharedRestarting>,
     keyed: tauri::State<'_, SharedKeyed>,
 ) -> Result<(), String> {
-    if !engine::app_agents().iter().any(|known| known.name == agent) {
+    let known = with_store(&store, known_agents)?;
+    if !known.iter().any(|known| known.name == agent) {
         return Err("There is no such agent.".to_owned());
     }
     let (store, restarting, keyed) = (
@@ -934,7 +1193,7 @@ async fn chatgpt_sign_out(
         sign_in::sign_out(ask)?;
         let settings = with_store(&store, |store| {
             let mut was_used = false;
-            for choice in models::keyed_for(store, &engine::app_agents()) {
+            for choice in models::keyed_for(store, &known_agents(store)?) {
                 if choice.provider == sign_in::OPENAI {
                     store.forget_model(&choice.agent)?;
                     was_used = true;
@@ -1135,6 +1394,11 @@ pub fn run() {
             provider_remove,
             provider_models,
             agent_model_choose_keyed,
+            agents_list,
+            engine_take_agents,
+            agent_add,
+            agent_change,
+            agent_remove,
             chatgpt_status,
             chatgpt_sign_in,
             chatgpt_sign_in_state,
@@ -1202,6 +1466,13 @@ pub fn run() {
             // the engine is told where it comes from. The choices are
             // read before the engine's settings are written.
             let base = settings;
+            // A project from before agents were kept in the database is
+            // given its four starters now, before the engine starts.
+            if let Ok(store) = &store {
+                for project in store.projects().unwrap_or_default() {
+                    let _ = store.give_starters(project.id);
+                }
+            }
             let settings = match &store {
                 Ok(store) => settings_now(&base, store, &keyed),
                 Err(_) => base.clone(),
@@ -1370,6 +1641,8 @@ mod tests {
             test_provider: None,
             local_providers: Vec::new(),
             fetch_catalogue: false,
+            instructions: Vec::new(),
+            test_models: Vec::new(),
         });
         let choice = Choice {
             agent: "second".to_owned(),
@@ -1414,6 +1687,8 @@ mod tests {
             test_provider: None,
             local_providers: Vec::new(),
             fetch_catalogue: false,
+            instructions: Vec::new(),
+            test_models: Vec::new(),
         });
         let second = app_agents()[1].name.clone();
 
@@ -1448,6 +1723,114 @@ mod tests {
         let gone = settings_now(&base, &store, &keyed).expect("settings");
         assert_eq!(gone.agents, app_agents());
         assert!(gone.local_providers.is_empty());
+    }
+
+    #[test]
+    fn the_settings_hold_every_projects_agents_with_their_instructions_and_no_permission() {
+        use super::{settings_now, EngineSettings, KeyedState};
+        use crate::providers::tests::{Memory, Place};
+        use std::sync::Arc;
+        let place = Place::new("stored-agents");
+        let store = place.store();
+        let keyed = KeyedState::new(Arc::new(Memory::default()));
+        let mut plain = EngineSettings {
+            supervisor: "supervisor".into(),
+            program: "program".into(),
+            home: "home".into(),
+            pretend_user_home: None,
+            agents: Vec::new(),
+            test_provider: None,
+            local_providers: Vec::new(),
+            fetch_catalogue: false,
+            instructions: Vec::new(),
+            test_models: Vec::new(),
+        };
+        let mut projects = Vec::new();
+        for name in ["one", "two"] {
+            store
+                .connection
+                .execute(
+                    "INSERT INTO projects (name, folder) VALUES (?1, ?2)",
+                    (name, format!("/scratch/{name}")),
+                )
+                .expect("a project");
+            let id = store.connection.last_insert_rowid();
+            assert_eq!(store.give_starters(id), Ok(true));
+            projects.push(id);
+        }
+        let mine = store
+            .add_agent(projects[0], "tester", "Tests", "Only ever answer: tested.")
+            .expect("added");
+
+        // The app: nine agents, none with a model, each told its own
+        // instructions.
+        let settings = settings_now(&Ok(plain.clone()), &store, &keyed).expect("settings");
+        assert_eq!(settings.agents.len(), 9);
+        assert!(settings.agents.iter().all(|agent| agent.model.is_empty()));
+        assert!(settings
+            .instructions
+            .contains(&(mine.engine_name(), "Only ever answer: tested.".to_owned())));
+        let written: serde_json::Value =
+            serde_json::from_str(&crate::engine::engine_settings_of(&settings).expect("written"))
+                .expect("JSON");
+        let agents = written["agents"].as_object().expect("agents");
+        assert_eq!(agents.len(), 9);
+        for (name, agent) in agents {
+            assert!(name.starts_with("agent-"), "{name}");
+            assert_eq!(
+                agent["permissions"],
+                serde_json::json!([{"action":"*","resource":"*","effect":"ask"}]),
+                "{name}"
+            );
+            assert!(agent["system"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty()));
+        }
+        assert_eq!(
+            written["agents"][mine.engine_name()]["system"],
+            "Only ever answer: tested."
+        );
+
+        // A model chosen for one agent is that agent's alone.
+        store
+            .choose_keyed(&mine.engine_name(), "key-openai", "some-model")
+            .expect("kept");
+        let chosen = settings_now(&Ok(plain.clone()), &store, &keyed).expect("settings");
+        for agent in &chosen.agents {
+            let expected = if agent.name == mine.engine_name() {
+                "key-openai/some-model"
+            } else {
+                ""
+            };
+            assert_eq!(agent.model, expected, "{}", agent.name);
+        }
+
+        // In the UI tests' build the agents of each project get the
+        // test's models in turn, and a choice still wins.
+        plain.test_models = vec!["standin/alpha".to_owned(), "standin/beta".to_owned()];
+        let tested = settings_now(&Ok(plain), &store, &keyed).expect("settings");
+        let models: Vec<&str> = tested
+            .agents
+            .iter()
+            .map(|agent| agent.model.as_str())
+            .collect();
+        assert_eq!(
+            models,
+            [
+                // Project one: its four starters.
+                "standin/alpha",
+                "standin/beta",
+                "standin/alpha",
+                "standin/beta",
+                // Project two: its four, counted from the start again.
+                "standin/alpha",
+                "standin/beta",
+                "standin/alpha",
+                "standin/beta",
+                // Project one's fifth agent, with the model chosen for it.
+                "key-openai/some-model",
+            ]
+        );
     }
 
     #[test]

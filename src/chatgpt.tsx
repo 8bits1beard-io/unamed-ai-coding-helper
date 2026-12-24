@@ -32,6 +32,8 @@ export type ChatGptView = {
   /** OpenAI's models as the engine lists them. Nothing until asked. */
   models: string[] | null;
   agents: string[];
+  /** The name the user gave each agent, by the engine's name for it. */
+  names?: Record<string, string>;
   /** The agents that use one of OpenAI's models. */
   choices: KeyedChoice[];
   /** Whether the backend is being asked for something. */
@@ -107,6 +109,7 @@ export function createChatGpt(
     const signedIn = (await call("chatgpt_status")) as boolean;
     const found = (await call("model_choices")) as {
       agents: string[];
+      names?: Record<string, string>;
       keyed?: KeyedChoice[];
     };
     set({
@@ -115,6 +118,7 @@ export function createChatGpt(
       // Signed out, there is no list to show.
       models: signedIn ? view.models : null,
       agents: found.agents,
+      names: found.names ?? {},
       choices: (found.keyed ?? []).filter(
         (choice) => choice.provider === OPENAI,
       ),
@@ -263,6 +267,7 @@ export function ChatGptPlan({
   onGiveBack: (agent: string) => void;
 }) {
   const still = view.working || view.choosing || !engineRuns;
+  const nameOfAgent = (agent: string) => view.names?.[agent] ?? agent;
 
   return (
     <section
@@ -343,7 +348,7 @@ export function ChatGptPlan({
                       key={agent}
                       type="button"
                       data-action="use-model"
-                      data-agent={agent}
+                      data-agent={nameOfAgent(agent)}
                       data-model={model}
                       onClick={() => onChoose(agent, model)}
                       disabled={
@@ -354,7 +359,7 @@ export function ChatGptPlan({
                         )
                       }
                     >
-                      {`Use for ${agent}`}
+                      {`Use for ${nameOfAgent(agent)}`}
                     </button>
                   ))}
                 </li>
@@ -378,12 +383,12 @@ export function ChatGptPlan({
       {view.choices.length === 0 ? null : (
         <ul data-part="choices">
           {view.choices.map((choice) => (
-            <li key={choice.agent} data-agent={choice.agent}>
-              {`${choice.agent} uses ${choice.model} from OpenAI, with your ChatGPT plan. `}
+            <li key={choice.agent} data-agent={nameOfAgent(choice.agent)}>
+              {`${nameOfAgent(choice.agent)} uses ${choice.model} from OpenAI, with your ChatGPT plan. `}
               <button
                 type="button"
                 data-action="own-model"
-                data-agent={choice.agent}
+                data-agent={nameOfAgent(choice.agent)}
                 onClick={() => onGiveBack(choice.agent)}
                 disabled={still}
               >

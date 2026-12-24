@@ -47,6 +47,8 @@ fn settings(folder: &Path) -> EngineSettings {
         test_provider: None,
         local_providers: Vec::new(),
         fetch_catalogue: false,
+        instructions: Vec::new(),
+        test_models: Vec::new(),
     }
 }
 

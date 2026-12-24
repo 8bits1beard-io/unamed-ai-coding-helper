@@ -40,6 +40,8 @@ export type ServersView = {
   servers: Server[];
   /** The agents a model can be chosen for. None until they are read. */
   agents: string[];
+  /** The name the user gave each agent, by the engine's name for it. */
+  names?: Record<string, string>;
   /** The model chosen for each agent that has one. */
   choices: Choice[];
   /** Whether a choice is being made, which starts the engine again. */
@@ -138,9 +140,14 @@ export function createServers(
   const readChoices = async () => {
     const found = (await call("model_choices")) as {
       agents: string[];
+      names?: Record<string, string>;
       choices: Choice[];
     };
-    set({ agents: found.agents, choices: found.choices });
+    set({
+      agents: found.agents,
+      names: found.names ?? {},
+      choices: found.choices,
+    });
   };
 
   return {
@@ -256,6 +263,7 @@ export function LocalModels({
   ) => void;
 }) {
   const [address, setAddress] = useState("");
+  const nameOfAgent = (agent: string) => view.names?.[agent] ?? agent;
 
   return (
     <section aria-label="Local models">
@@ -302,7 +310,7 @@ export function LocalModels({
                             key={agent}
                             type="button"
                             data-action="use-model"
-                            data-agent={agent}
+                            data-agent={nameOfAgent(agent)}
                             data-model={model}
                             onClick={() => onChoose(agent, server, model)}
                             disabled={
@@ -315,7 +323,7 @@ export function LocalModels({
                               )
                             }
                           >
-                            {`Use for ${agent}`}
+                            {`Use for ${nameOfAgent(agent)}`}
                           </button>
                         ))}
                       </li>
@@ -332,12 +340,12 @@ export function LocalModels({
       {view.choices.length === 0 ? null : (
         <ul data-part="choices">
           {view.choices.map((choice) => (
-            <li key={choice.agent} data-agent={choice.agent}>
-              {`${choice.agent} uses ${choice.model} from ${choice.kind === "ollama" ? "Ollama" : "LM Studio"} at ${choice.address}. `}
+            <li key={choice.agent} data-agent={nameOfAgent(choice.agent)}>
+              {`${nameOfAgent(choice.agent)} uses ${choice.model} from ${choice.kind === "ollama" ? "Ollama" : "LM Studio"} at ${choice.address}. `}
               <button
                 type="button"
                 data-action="own-model"
-                data-agent={choice.agent}
+                data-agent={nameOfAgent(choice.agent)}
                 onClick={() => onChoose(choice.agent, null, null)}
                 disabled={view.choosing}
               >

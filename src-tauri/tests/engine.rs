@@ -18,8 +18,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use app_lib::engine::{
-    app_agents, free_port, request, start_supervisor, stop_supervisor, wait_until_it_answers,
-    Engine, EngineSettings, Secret, ENGINE_SETTINGS, ENGINE_VERSION,
+    free_port, request, start_supervisor, stop_supervisor, wait_until_it_answers, Engine,
+    EngineSettings, Secret, ENGINE_SETTINGS, ENGINE_VERSION,
 };
 use app_lib::relay::Relay;
 
@@ -63,6 +63,8 @@ fn settings(folder: &Path) -> EngineSettings {
         test_provider: None,
         local_providers: Vec::new(),
         fetch_catalogue: false,
+        instructions: Vec::new(),
+        test_models: Vec::new(),
     }
 }
 
@@ -154,6 +156,89 @@ fn the_engine_starts_with_the_apps_own_rules_whatever_was_there_before() {
     assert_eq!(written, ENGINE_SETTINGS);
     assert!(!written.contains("allow"));
     fs::remove_dir_all(&folder).ok();
+}
+
+#[test]
+fn the_engine_lists_each_agent_with_its_own_instructions_and_model() {
+    // T0.5-01: agents as the database gives them. One has a model and
+    // one has none yet; each has its own instructions.
+    let folder = scratch_folder("stored-agents");
+    let mut settings = settings(&folder);
+    settings.agents = vec![
+        app_lib::engine::AgentSetting {
+            name: "agent-1".to_owned(),
+            model: "maker/model-one".to_owned(),
+        },
+        app_lib::engine::AgentSetting {
+            name: "agent-2".to_owned(),
+            model: String::new(),
+        },
+    ];
+    settings.instructions = vec![
+        (
+            "agent-1".to_owned(),
+            "You are the planner. Plan.".to_owned(),
+        ),
+        ("agent-2".to_owned(), "You are the coder. Code.".to_owned()),
+    ];
+
+    let mut engine = Engine::start(&settings).expect("the engine starts");
+    let (port, password) = engine.access();
+    // The engine reads its agents when it is first asked, which takes a
+    // moment: its first answer can be an empty list.
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    let (status, body) = loop {
+        let (status, body) = request(port, &password, "/api/agent").expect("the engine answers");
+        if body.contains("agent-1") || std::time::Instant::now() >= until {
+            break (status, body);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    engine.stop();
+
+    assert_eq!(status, 200, "{body}");
+    let listed: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+    let agents = listed["data"].as_array().expect("a list of agents");
+    let find = |name: &str| {
+        agents
+            .iter()
+            .find(|agent| agent["id"] == name || agent["name"] == name)
+            .unwrap_or_else(|| panic!("the engine does not list {name}: {body}"))
+    };
+    let (one, two) = (find("agent-1"), find("agent-2"));
+    assert_eq!(one["system"], "You are the planner. Plan.");
+    assert_eq!(two["system"], "You are the coder. Code.");
+    assert!(one["model"].to_string().contains("model-one"), "{one}");
+    assert!(two["model"].is_null(), "{two}");
+    // The engine lists its own rules first and the app's after them, and
+    // a later rule wins (decision D45 shows a command asked about and
+    // not run). So for each agent the app's rule, ask about everything,
+    // must come after every rule that lets something through.
+    let ask = serde_json::json!({"action": "*", "resource": "*", "effect": "ask"});
+    for agent in [one, two] {
+        let rules = agent["permissions"].as_array().expect("rules");
+        let last_allow = rules.iter().rposition(|rule| rule["effect"] == "allow");
+        let last_ask = rules
+            .iter()
+            .rposition(|rule| *rule == ask)
+            .unwrap_or_else(|| panic!("no rule to ask about everything: {agent}"));
+        assert!(last_allow.is_none_or(|allow| allow < last_ask), "{agent}");
+    }
+
+    fs::remove_dir_all(&folder).ok();
+}
+
+/// Two agents on two models, as the app itself had in stage 0.2. A
+/// project's agents are in the database now; the engine is still started
+/// with agents written this way.
+fn app_agents() -> Vec<app_lib::engine::AgentSetting> {
+    [("first", "maker/model-one"), ("second", "maker/model-two")]
+        .into_iter()
+        .map(|(name, model)| app_lib::engine::AgentSetting {
+            name: name.to_owned(),
+            model: model.to_owned(),
+        })
+        .collect()
 }
 
 #[test]

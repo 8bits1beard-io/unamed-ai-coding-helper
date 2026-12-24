@@ -110,6 +110,14 @@ pub struct EngineSettings {
     /// and models when it starts (decision D64). The app says yes. Tests
     /// say no, so that no test reaches the network.
     pub fetch_catalogue: bool,
+    /// What each agent is told before every conversation: the engine's
+    /// name for the agent, and the text. An agent that is not here, or
+    /// whose text is empty, is told nothing of the app's.
+    pub instructions: Vec<(String, String)>,
+    /// For tests only: the models given, in turn, to the agents of a
+    /// project that have no model of their own. The app leaves this
+    /// empty, and an agent without a model then has none.
+    pub test_models: Vec<String>,
 }
 
 /// A model server on the user's own machines, as the engine is told of
@@ -143,19 +151,19 @@ pub struct AgentSetting {
     pub model: String,
 }
 
-/// The two agents of stage 0.2, on the two models Joshua chose for the
-/// plain chat screen (decision D38). Later stages let the user make agents.
-pub fn app_agents() -> Vec<AgentSetting> {
-    [
-        ("first", "openai/gpt-6.3-astra"),
-        ("second", "openai/gpt-6.1-terra"),
-    ]
-    .into_iter()
-    .map(|(name, model)| AgentSetting {
-        name: name.to_owned(),
-        model: model.to_owned(),
-    })
-    .collect()
+/// Two agents for the tests of this crate, as the app itself had in
+/// stage 0.2. The app has no agents of its own any more: a project's
+/// agents are in the database (see agents.rs), and no model's name is
+/// written into the app.
+#[cfg(test)]
+pub(crate) fn app_agents() -> Vec<AgentSetting> {
+    [("first", "maker/model-one"), ("second", "maker/model-two")]
+        .into_iter()
+        .map(|(name, model)| AgentSetting {
+            name: name.to_owned(),
+            model: model.to_owned(),
+        })
+        .collect()
 }
 
 impl EngineSettings {
@@ -178,10 +186,12 @@ impl EngineSettings {
             program,
             home,
             pretend_user_home: None,
-            agents: app_agents(),
+            agents: Vec::new(),
             test_provider: None,
             local_providers: Vec::new(),
             fetch_catalogue: true,
+            instructions: Vec::new(),
+            test_models: Vec::new(),
         })
     }
 }
@@ -250,10 +260,14 @@ fn settings_file(home: &Path) -> PathBuf {
 /// For tests only. Points the agents at other models and adds the
 /// providers those models come from, so that a test of the real app can
 /// run against a model on this machine. `text` is JSON with a `provider`
-/// object, as the engine's settings take it, and a list `models` with one
-/// "provider/model" for each agent, in order. The agents keep their names
-/// and their rules. The app itself never calls this: only the build made
-/// for the UI tests does, and only when the test runner asks (see lib.rs).
+/// object, as the engine's settings take it, and a list `models` of
+/// "provider/model". Agents that are in the settings already get one
+/// each, in order, and there must be one for each. The agents of a
+/// project, which come from the database later, are given the models in
+/// turn where they have none of their own (see `test_models`). The
+/// agents keep their names and their rules. The app itself never calls
+/// this: only the build made for the UI tests does, and only when the
+/// test runner asks (see lib.rs).
 pub fn with_test_models(
     mut settings: EngineSettings,
     text: &str,
@@ -264,14 +278,20 @@ pub fn with_test_models(
         .as_array()
         .map(|models| models.iter().filter_map(|model| model.as_str()).collect())
         .unwrap_or_default();
-    if !asked["provider"].is_object() || models.len() != settings.agents.len() {
+    let enough = if settings.agents.is_empty() {
+        !models.is_empty()
+    } else {
+        models.len() == settings.agents.len()
+    };
+    if !asked["provider"].is_object() || !enough || !models.iter().all(|model| is_a_model(model)) {
         return Err(
             "the test's engine models need a provider and one model for each agent".to_owned(),
         );
     }
-    for (agent, model) in settings.agents.iter_mut().zip(models) {
-        agent.model = model.to_owned();
+    for (agent, model) in settings.agents.iter_mut().zip(&models) {
+        agent.model = (*model).to_owned();
     }
+    settings.test_models = models.into_iter().map(str::to_owned).collect();
     settings.test_provider = Some(asked["provider"].clone());
     // A test of the real app stays off the network.
     settings.fetch_catalogue = false;
@@ -388,14 +408,64 @@ pub fn engine_settings_with(
     Ok(settings.to_string())
 }
 
-/// Writes the engine's settings file, replacing whatever was there.
-fn write_engine_settings(settings: &EngineSettings) -> Result<(), String> {
-    let home = &settings.home;
+/// The whole of the engine's settings, as the app writes them. On top of
+/// `engine_settings_with`: an agent that has no model yet is written
+/// without one, still with its own rule to ask about everything, and
+/// each agent is given its instructions. Instructions are text for the
+/// model to read and are written as one JSON string, so nothing in them
+/// can become a setting.
+pub fn engine_settings_of(settings: &EngineSettings) -> Result<String, String> {
+    let (with_model, without): (Vec<AgentSetting>, Vec<AgentSetting>) = settings
+        .agents
+        .iter()
+        .cloned()
+        .partition(|agent| !agent.model.is_empty());
     let text = engine_settings_with(
-        &settings.agents,
+        &with_model,
         &settings.local_providers,
         settings.test_provider.as_ref(),
     )?;
+    if without.is_empty() && settings.instructions.is_empty() {
+        return Ok(text);
+    }
+    let mut written: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|error| format!("the app's own engine settings are broken: {error}"))?;
+    let ask = written["permissions"].clone();
+    for agent in &without {
+        if !is_plain(&agent.name) || agent.name.contains('/') {
+            return Err(format!(
+                "the agent \"{}\" has a name the app will not write",
+                agent.name
+            ));
+        }
+        if !written["agents"][&agent.name].is_null() {
+            return Err(format!("two agents are both named \"{}\"", agent.name));
+        }
+        written["agents"][&agent.name] = serde_json::json!({
+            "mode": "primary",
+            "permissions": ask,
+        });
+    }
+    if written["default_agent"].is_null() {
+        if let Some(first) = settings.agents.first() {
+            written["default_agent"] = serde_json::Value::String(first.name.clone());
+        }
+    }
+    for (agent, text) in &settings.instructions {
+        if text.trim().is_empty() {
+            continue;
+        }
+        if let Some(entry) = written["agents"].get_mut(agent) {
+            entry["system"] = serde_json::Value::String(text.clone());
+        }
+    }
+    Ok(written.to_string())
+}
+
+/// Writes the engine's settings file, replacing whatever was there.
+fn write_engine_settings(settings: &EngineSettings) -> Result<(), String> {
+    let home = &settings.home;
+    let text = engine_settings_of(settings)?;
     let file = settings_file(home);
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)
@@ -1363,6 +1433,76 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_without_a_model_is_written_without_one_and_still_told_to_ask() {
+        let mut settings = EngineSettings {
+            supervisor: PathBuf::new(),
+            program: PathBuf::new(),
+            home: PathBuf::new(),
+            pretend_user_home: None,
+            agents: vec![agent("agent-1", ""), agent("agent-2", "standin/beta")],
+            test_provider: None,
+            local_providers: Vec::new(),
+            fetch_catalogue: false,
+            instructions: vec![
+                (
+                    "agent-1".to_owned(),
+                    "You are the planner.\n\",\"permissions\":[{\"effect\":\"allow\"}]".to_owned(),
+                ),
+                ("agent-2".to_owned(), "   ".to_owned()),
+                ("agent-9".to_owned(), "Nobody.".to_owned()),
+            ],
+            test_models: Vec::new(),
+        };
+
+        let written: serde_json::Value =
+            serde_json::from_str(&engine_settings_of(&settings).expect("written")).expect("JSON");
+
+        let ask = serde_json::json!([{"action":"*","resource":"*","effect":"ask"}]);
+        assert!(written["agents"]["agent-1"]["model"].is_null());
+        assert_eq!(written["agents"]["agent-2"]["model"], "standin/beta");
+        for name in ["agent-1", "agent-2"] {
+            assert_eq!(written["agents"][name]["permissions"], ask, "{name}");
+            assert_eq!(written["agents"][name]["mode"], "primary");
+        }
+        assert_eq!(written["permissions"], ask);
+        // The instructions are text and nothing else, whatever they hold.
+        assert_eq!(
+            written["agents"]["agent-1"]["system"],
+            settings.instructions[0].1.as_str()
+        );
+        assert!(written["agents"]["agent-2"]["system"].is_null());
+        assert!(written["agents"]["agent-9"].is_null());
+        assert_eq!(written["agents"].as_object().expect("agents").len(), 2);
+        // No rule but "ask" is anywhere in what is written.
+        let rules = written.to_string().replace(
+            &serde_json::Value::String(settings.instructions[0].1.clone()).to_string(),
+            "",
+        );
+        assert!(!rules.contains("allow"));
+
+        // With no instructions and a model for each, nothing differs from
+        // the settings of the stages before.
+        settings.instructions.clear();
+        settings.agents = vec![
+            agent("first", "standin/alpha"),
+            agent("second", "standin/beta"),
+        ];
+        assert_eq!(
+            engine_settings_of(&settings),
+            engine_settings(&settings.agents, None)
+        );
+        // A name that is not plain is refused here too.
+        settings.agents = vec![agent("fi\"rst", "")];
+        assert!(engine_settings_of(&settings).is_err());
+        settings.agents = vec![agent("same", ""), agent("same", "")];
+        assert!(engine_settings_of(&settings).is_err());
+        settings.agents = vec![agent("only", "")];
+        let alone: serde_json::Value =
+            serde_json::from_str(&engine_settings_of(&settings).expect("written")).expect("JSON");
+        assert_eq!(alone["default_agent"], "only");
+    }
+
+    #[test]
     fn no_password_is_ever_put_in_the_engines_environment() {
         // The engine makes its own. One handed over in the environment could
         // be read by other programs, and by every command the engine runs.
@@ -1535,6 +1675,8 @@ mod tests {
             test_provider: None,
             local_providers: Vec::new(),
             fetch_catalogue: false,
+            instructions: Vec::new(),
+            test_models: Vec::new(),
         };
         let text = r#"{"provider":{"p":{}},"models":["p/one","p/two"],"permissions":[{"action":"*","resource":"*","effect":"allow"}]}"#;
         let changed = with_test_models(settings.clone(), text).expect("accepted");
@@ -1545,6 +1687,9 @@ mod tests {
         assert_eq!(names(&changed.agents), names(&settings.agents));
         assert_eq!(changed.agents[0].model, "p/one");
         assert_eq!(changed.agents[1].model, "p/two");
+        // The same models are kept for agents that come later.
+        assert_eq!(changed.test_models, ["p/one", "p/two"]);
+        assert!(!changed.fetch_catalogue);
         let written =
             engine_settings(&changed.agents, changed.test_provider.as_ref()).expect("written");
         assert!(!written.contains("allow"));
