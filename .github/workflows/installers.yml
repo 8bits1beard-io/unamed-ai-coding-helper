@@ -3,15 +3,15 @@
 # Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
 
 # Builds an installer on each platform and keeps it with the run, for every
-# pull request and for every version tag. Installers are built here only,
-# never on a developer's machine (decision D23).
+# version tag. Pull requests do not build installers (decision D70).
+# Installers are built here only, never on a developer's machine
+# (decision D23).
 #
 # The installers are not signed. Signing waits for stage 0.11.
 
 name: Installers
 
 on:
-  pull_request:
   push:
     tags:
       - "v*"
@@ -20,7 +20,7 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same pull request replaces the run for the older one.
+# A newer push of the same tag replaces the run for the older one.
 concurrency:
   group: installers-${{ github.ref }}
   cancel-in-progress: true
