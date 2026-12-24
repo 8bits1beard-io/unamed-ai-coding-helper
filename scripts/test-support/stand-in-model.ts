@@ -182,6 +182,10 @@ export function startStandIn(options: StandInOptions = {}): Promise<StandIn> {
         }
         for (const [index, piece] of pieces.entries()) {
           if (index === options.cutAfter) {
+            // The pieces already sent are given time to arrive. Breaking
+            // off at once can take them back out of the connection
+            // before the other side has read them (seen on Windows).
+            await pause();
             response.destroy();
             return;
           }

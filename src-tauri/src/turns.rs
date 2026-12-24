@@ -124,11 +124,15 @@ pub fn mark_if_alone(
     // between the two locks another copy could start and find itself
     // alone; it would find nothing of this copy's to mark, because no
     // reply can be arriving before the window is shown.
+    //
+    // The shared lock is waited for, not just tried: another copy that
+    // starts at the same moment holds the lock for itself while it marks,
+    // which takes a moment, and this copy must count once that is done.
     let lock = lock.filter(|lock| {
         if alone {
             let _ = lock.unlock();
         }
-        lock.try_lock_shared().is_ok()
+        lock.lock_shared().is_ok()
     });
     (store, Running { _lock: lock, alone })
 }
@@ -856,6 +860,35 @@ mod tests {
         let (_fifth, fifth_runs) = start(&file);
         assert!(!fifth_runs.alone);
         drop(fourth);
+    }
+
+    #[test]
+    fn a_copy_starting_while_another_marks_waits_and_then_counts() {
+        let place = Place::new("same-moment");
+        let file = place.folder.join("app").join("app.sqlite");
+        drop(place.store());
+
+        // Another copy is in the middle of its start: it holds the lock
+        // for itself while it marks.
+        let marking = std::fs::File::create(file.with_extension("lock")).expect("the lock file");
+        marking.lock().expect("the lock, for itself");
+
+        // This copy starts at that moment. It waits for the other.
+        let starting = {
+            let file = file.clone();
+            std::thread::spawn(move || start(&file))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!starting.is_finished(), "it waits while the other marks");
+
+        marking.unlock().expect("let go");
+        drop(marking);
+        let (_store, runs) = starting.join().expect("it started");
+        assert!(!runs.alone);
+
+        // It counts as running: the next copy is not alone.
+        let (_next, next_runs) = start(&file);
+        assert!(!next_runs.alone, "the copy that waited is running");
     }
 
     #[test]
