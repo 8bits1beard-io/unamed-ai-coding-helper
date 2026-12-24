@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
 
-// A provider's key reaches the engine without being in any file (feature
+// What the engine can do with a provider's key that is in no file (feature
 // F-PROV-1), with the real engine and a stand-in model that asks for the
 // key. The engine's settings name an environment variable; the key is in
-// the engine's own environment and nowhere on disk. Nothing here reaches
-// the network.
+// the engine's own environment and nowhere on disk. Whether the app gives
+// its users' keys to the engine this way is not settled by this file: see
+// decision D60. Nothing here reaches the network.
 
 import {
   mkdtempSync,

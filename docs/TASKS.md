@@ -15,7 +15,7 @@ Two tasks need Joshua and are placed last, so that nothing else waits for them: 
 Working choices for this stage, each to be confirmed by its task and recorded in `docs/DECISIONS.md`:
 
 - **Where a secret lives.** In the operating system's keychain, written and read from the Rust side only (D18): the macOS Keychain and the Windows Credential Manager. The interface hands a key to the backend once, when the user pastes it, and never gets it back. It can ask only whether a provider has a key.
-- **How the engine gets a key.** Not through a file. The first thing to try is the engine's own settings, which can name an environment variable for a provider's key: the app reads the key from the keychain when it starts the engine and puts it in that one process's environment, in memory. The engine's own way of keeping a key writes a file in its data folder, which the spec's test for F-PROV-1 forbids. T0.4-02 finds out which of the two the engine allows.
+- **How the engine gets a key.** (Changed on the day it was written: see D60. The environment is not safe for a user's key, and the choice is with Joshua.) Not through a file. The first thing to try is the engine's own settings, which can name an environment variable for a provider's key: the app reads the key from the keychain when it starts the engine and puts it in that one process's environment, in memory. The engine's own way of keeping a key writes a file in its data folder, which the spec's test for F-PROV-1 forbids. T0.4-02 finds out which of the two the engine allows.
 - **The engine is restarted when a provider changes.** Its settings are written before it starts (D45). Adding a key or an endpoint writes the settings again and starts the engine again. Sessions survive that (D56).
 - **Stand-ins.** The stand-in model already is an OpenAI-compatible endpoint. It gains a model list of its own, the answers Ollama and LM Studio give, and a check of the key it is sent. No real provider and no key is needed for any test in the GitHub runs.
 - **The network.** The app itself reaches only the addresses the user chose: a provider the user connected, a local server on this machine, an address the user typed. The engine's fetch of a model catalogue from its makers stays off (Joshua, 2026-12-23) unless T0.4-04 shows that a provider's own list cannot be had without it; that would be put to Joshua first.
@@ -51,7 +51,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - The key is not in the engine's settings file, in the interface's memory after the save, or in any message the backend returns.
   - UI test, in the GitHub runs: paste a key for the stand-in provider and get a reply.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: waiting on Joshua (D60). Done so far: the stand-in can ask for a key, and an engine test shows what the engine can do. How a key reaches the engine is his to decide.
 
 ### T0.4-03 Other providers
 
@@ -62,7 +62,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - The endpoint is still there after a restart, and its key is in no file.
   - An address that is not `http` or `https`, or has a name and password inside it, is refused.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: waiting on Joshua, with T0.4-02 (D60): an endpoint has a key.
 
 ### T0.4-04 The live model list
 
