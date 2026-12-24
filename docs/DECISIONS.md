@@ -642,3 +642,18 @@ Working choices behind the task list, made by the agent under Joshua's standing 
 - **Tests use stand-ins only.** The stand-in model gains a model list, a key check, and the answers of Ollama and LM Studio. A stand-in plays the sign-in service for F-PROV-2. No real provider, key or sign-in is used in any automated test. Joshua's own sign-in and the dollar check are hand checks.
 - **One new dependency is expected**, a keychain crate, with its license checked first. The newest release seen on 2026-12-24 was a pre-release; T0.4-01 takes the newest stable one.
 - **One plain Providers screen**, with no look of its own, until stage 0.5.
+
+## D59. Secrets in the system's keychain (2026-12-24, task T0.4-01)
+
+Made by the agent under Joshua's standing rules and listed for his review.
+
+- **The crate.** `keyring` 3.6.3, exactly, licensed MIT or Apache-2.0, with only the two systems' own stores switched on: the macOS Keychain and the Windows Credential Manager. It is the newest stable release; 5.0.0 was a pre-release on 2026-12-24. With it came `security-framework`, `security-framework-sys`, one more `core-foundation` and one more `windows-sys` with its target crates, all MIT or Apache-2.0. The license check passes with them.
+- **One file talks to the keychain**, `src-tauri/src/secrets.rs`, on the backend side. A source check holds that.
+- **A secret has a type of its own, `Credential`, that cannot be shown.** Nothing is derived for it: it cannot be printed, compared, copied or serialized, so no command can return one to the interface. Its text is read by one method, `expose`, and the file of commands does not call it. Source checks hold both. The engine's server password keeps its own older type in `engine.rs`.
+- **What a secret may be.** Not empty, at most 1024 bytes, and no control character such as a line break. The Windows Credential Manager takes 2560 bytes and stores two for most characters. A message that refuses a secret never repeats it.
+- **Names.** A secret is kept under the app's name and a short name of small letters, digits, dots and dashes, so that it means the same on both systems. The app's name for the keychain is decided where it is first used, in T0.4-02.
+- **Errors never carry the secret.** The crate's own error can hold the bytes it was given. The app writes its own message for each kind and passes on only the system's reason for a failure.
+- **"Not there" is an answer, not an error**, for finding and for removing.
+- **The tests against the real keychain run on GitHub only.** The sandbox the agent works in lets a command read Joshua's keychain but not write to it, and that is as it should be: the agent did not look for a way around it. So those six tests are a test target of their own, `src-tauri/tests/keychain.rs`, which `cargo test` leaves out and `npm run test:keychain` runs. The checks job on GitHub runs it on macOS and on Windows, as a new step, and a source check holds the step in place. The tests of what needs no keychain (what a secret and a name may be, what an error says) are unit tests and run everywhere. This is the same shape as the UI tests (D23). No existing step of the workflow was changed.
+- **Not done.** The memory a secret was in is not wiped when it is let go. That would need another crate, and the spec does not ask for it.
+- **For later, on a Mac during development.** The macOS Keychain ties an entry to the program that made it. An app that is rebuilt without a signature counts as a different program, so macOS asks before a new build reads an entry an older build made. A signed build does not have this. It matters from T0.4-02 on, for Joshua's hand checks only.

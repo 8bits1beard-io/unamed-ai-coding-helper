@@ -17,13 +17,13 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 ## Where things stand
 
 - Stage: 0.4 Providers and keys. Its task list is in `docs/TASKS.md`, written by the agent under the standing rules; the choices behind it are D58. Stage 0.3 is complete (its summary is below; for its tag `v0.3.0` see "Waiting on Joshua" and the log). Stage 0.2 is complete and tagged `v0.2.0`, and **the engine passed the gate**; stage 0.1 is tagged `v0.1.0`.
-- Done in stage 0.4: T0.4-00 (the task list, D58).
+- Done in stage 0.4: T0.4-00 (the task list, D58), T0.4-01 (the keychain, D59).
 - Done in stage 0.3: T0.3-00 (the task list, D51), T0.3-01 (the database, D52), T0.3-02 (projects in the database, D53), T0.3-03 (the project sidebar, D54), T0.3-04 (saving as you go, D55), T0.3-05 (pick up where you left off, D56), T0.3-06 (project notes, D57), T0.3-07 (end of the stage).
 - Done in stage 0.2: T0.2-00, T0.2-00a, T0.2-01 (the engine is inside the app, D39), T0.2-02 (the app starts and stops it, D40), T0.2-03 (a wrong engine version is refused, D41), T0.2-04 (the password stays private, D42), T0.2-05 (the stand-in model, D43), T0.2-06 (a prompt and its streamed reply, D44; the engine always starts with an "ask about everything" rule, D45), T0.2-07 (two agents on two models, D46), T0.2-10 (the plain chat screen, D47; Joshua tried it with both real models and both replied, D49), T0.2-08 (the session record, D48), T0.2-11 (the stage summary; the app's version is 0.2.0, D50).
 - **Every trial server must be stopped by the same command that started it, or run on a time limit, so that none is left running** (Joshua, 2026-12-23). The sandbox refuses signals to a process that an earlier command started, and it hides such processes from `pgrep` and `lsof`. For the engine, use `scripts/test-support/test-engine.ts`: its runner stops the engine when the script that started it ends, however it ends, and after five minutes in any case.
 - **The engine's model list fetch stays off** (Joshua, 2026-12-23). Revisit it in stage 0.4, where the spec needs a live list from each connected provider. Do not switch it on before then.
 - **How the interface calls the backend is settled** (Joshua, 2026-12-23): as recorded in D41, through the door Tauri gives the page, without Tauri's JavaScript library.
-- Next: T0.4-01, the keychain, and on through stage 0.4, under the standing rules above. The tag `v0.3.0` is pushed as soon as T0.3-07 is merged. T0.4-07 (the Claude plan) and T0.4-08 (real dollar figures) need Joshua and are last.
+- Next: T0.4-02, API keys, and on through stage 0.4, under the standing rules above. The tag `v0.3.0` is pushed as soon as T0.3-07 is merged. T0.4-07 (the Claude plan) and T0.4-08 (real dollar figures) need Joshua and are last.
 - When waiting for GitHub, watch the run with a plain `gh` command; if a timer is declined, check again every few minutes (Joshua, 2026-12-23).
 - Engine files (found on 2026-12-23): OpenCode 2.6.6 is published two ways. As npm packages, one per system, `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`, MIT, no install script, about 235 MB and 274 MB unpacked, from `registry.npmjs.org`, which the sandbox already allows. And as files on the GitHub release `v2.6.6` of `anomalyco/opencode`, with SHA-256 checksums, which `github.com` hands on to `release-assets.githubusercontent.com`, an address not on the list. The task list uses the npm packages.
 - State: every task of stage 0.1 is done. The app starts its own engine, shows a plain chat screen with two agents on two models, and can read a session's record.
@@ -53,6 +53,7 @@ Nothing blocks the work.
 
 Hand checks, for when you have a moment (they hold up nothing):
 
+- The keychain on your own Mac: run `npm run test:keychain` in your own terminal. It saves, reads and removes six test entries in your login keychain and leaves nothing behind. The agent cannot run it: the sandbox does not let it write to your keychain.
 - The system's folder window: add a project and see that the window opens and the folder you pick is the one shown. No test can show this; the tests are given folders in place of the window (D53).
 - Stage 0.3 as a whole, in the build of the tag `v0.3.0`: add two projects, talk in each, write notes, quit in the middle of a reply and start again.
 
@@ -60,6 +61,7 @@ Hand checks, for when you have a moment (they hold up nothing):
 
 One line for each decision the agent made without waiting (standing rule 2). The detail is in `docs/DECISIONS.md`.
 
+- D59: secrets go to the system's keychain through the `keyring` crate 3.6.3 (MIT or Apache-2.0), a new dependency. The tests that write to the real keychain run on GitHub only, as a new step of the checks job, because the sandbox does not let the agent write to your keychain.
 - D58: stage 0.4's layout. A key is to reach the engine through its process environment, never a file; the two tasks that need Joshua are last.
 - D57: project notes can hold at most 16 KiB; the spec says "short" and names no figure.
 - D57: the backend passes on one more part of the engine's interface, adding text to a session, which is how notes are given.
@@ -361,4 +363,5 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: T0.3-07. The stage summary, and the version 0.3.0 in its five places (D50). The tag `v0.3.0` is pushed after this task's pull request is merged, on the merge.
 - 2026-12-24: Pull request 35 (T0.3-07), commit `480e997`. Codex had no findings. Windows checks, both installers and the secret scan passed. "Checks on macOS" was cancelled at 15 minutes for lack of a runner on the first run and on all three re-runs (annotation read each time). No fourth re-run was made; recorded under "Waiting on Joshua". The work goes on under standing rule 3.
 - 2026-12-24: T0.4-00, the task list for stage 0.4, written while pull request 35 waited for a macOS runner, on a branch that starts from that pull request's branch. Read for it: the spec's section 5.3, the build plan's stage 0.4, D38 and T0.2-09, and the list of paths in the engine's client library that concern keys, providers, sign-in and models. No engine was started and nothing was fetched except the keychain crate's entry in the crates.io index.
+- 2026-12-24: T0.4-01, the keychain (D59), on a branch that starts from T0.4-00's. The source checks were seen to fail first. The keychain tests were written with the code and run once here: the one that only reads passed and the five that write were refused by the sandbox ("Operation not permitted"), which is the sandbox doing its work. They were moved to a test target of their own that GitHub runs on both systems; they have not passed anywhere yet, and the task is not done until they have. Local `npm run check` passed (275 script tests, 86 Rust unit tests, 19 with the real engine).
 

@@ -7,6 +7,7 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 ## Unreleased (stage 0.4 Providers and keys, will be v0.4.0)
 
 - T0.4-00: wrote the task list for stage 0.4. No code.
+- T0.4-01: the keychain. The backend can save, find and remove a secret in the operating system's own keychain: the macOS Keychain or the Windows Credential Manager. A secret is held in a form that cannot be printed, logged or sent to the interface. Nothing uses it yet; API keys are the next task.
 
 ## v0.3.0 (stage 0.3 Projects and storage, 2026-12-24)
 

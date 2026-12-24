@@ -10,6 +10,7 @@ pub mod engine;
 pub mod notes;
 pub mod projects;
 pub mod relay;
+pub mod secrets;
 pub mod store;
 pub mod turns;
 

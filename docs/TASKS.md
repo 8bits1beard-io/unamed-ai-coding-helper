@@ -27,7 +27,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Serves: build plan section 4 and section 7.
 - Work: this list, through the normal cycle. No code.
 - Checks: the GitHub jobs pass and a Codex review arrives.
-- Status: open
+- Status: done in its pull request (D58)
 
 ### T0.4-01 The keychain
 
@@ -39,7 +39,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - On the GitHub runners of both systems, against the real keychain of each.
   - No command gives the interface a secret back, and no error message contains one.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: done in its pull request (D59). The tests against the real keychain run on GitHub only, by `npm run test:keychain`.
 
 ### T0.4-02 API keys
 

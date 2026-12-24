@@ -14,11 +14,12 @@
     "build:ui-test": "tauri build --debug --no-bundle --features ui-test --config src-tauri/tauri.ui-test.conf.json",
     "format": "prettier --check . && cargo fmt --manifest-path src-tauri/Cargo.toml --check",
     "format:fix": "prettier --write . && cargo fmt --manifest-path src-tauri/Cargo.toml",
-    "lint": "eslint . --max-warnings 0 && npm run build && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
+    "lint": "eslint . --max-warnings 0 && npm run build && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --test keychain -- -D warnings",
     "typecheck": "tsc --noEmit && tsc --noEmit --project tsconfig.ui-tests.json",
     "headers": "node scripts/check-headers.ts",
     "licenses": "node scripts/check-licenses.ts",
     "test": "vitest run && npm run build && cargo test --manifest-path src-tauri/Cargo.toml",
+    "test:keychain": "npm run build && cargo test --manifest-path src-tauri/Cargo.toml --test keychain",
     "test:ui": "npm run build:ui-test && wdio run wdio.conf.ts && node scripts/no-engine-left.ts",
     "check": "npm run format && npm run lint && npm run typecheck && npm run headers && npm run licenses && npm run test",
     "tauri": "tauri"
