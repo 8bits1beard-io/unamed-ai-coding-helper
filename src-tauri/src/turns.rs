@@ -84,6 +84,34 @@ const MOST_TEXT: usize = 4 * 1024 * 1024;
 const INTERRUPTED: &str =
     "This reply was interrupted: the app closed before it finished. What is shown is not the whole reply.";
 
+/// Proof that this copy of the app is the only one using the data folder.
+/// It holds a lock on a file there for as long as it is kept; the system
+/// lets go of the lock when the app ends, however it ends.
+#[derive(Debug)]
+pub struct Alone(#[allow(dead_code)] std::fs::File);
+
+/// Finishes opening the database as the app starts. Replies cut short
+/// when the app last ended are marked as interrupted, but only when no
+/// other copy of the app is running: a reply saved as arriving may be one
+/// that another copy is receiving right now. A copy that is not alone, or
+/// cannot tell, marks nothing. `file` is the database's file; the lock is
+/// a file of its own beside it, which is made and never read. The second
+/// value is to be kept until the app ends.
+pub fn mark_if_alone(
+    store: Result<Store, String>,
+    file: &std::path::Path,
+) -> (Result<Store, String>, Option<Alone>) {
+    let alone = std::fs::File::create(file.with_extension("lock"))
+        .ok()
+        .filter(|lock| lock.try_lock().is_ok())
+        .map(Alone);
+    let store = match (store, &alone) {
+        (Ok(store), Some(_)) => store.end_interrupted_turns().map(|_| store),
+        (store, _) => store,
+    };
+    (store, alone)
+}
+
 fn failed(error: rusqlite::Error) -> String {
     format!("The app could not use its database: {error}.")
 }
@@ -721,6 +749,57 @@ mod tests {
 
         // A second start finds nothing more to mark.
         assert_eq!(place.store().end_interrupted_turns().expect("marked"), 0);
+    }
+
+    #[test]
+    fn a_second_copy_of_the_app_does_not_mark_the_firsts_reply_as_interrupted() {
+        let place = Place::new("second-copy");
+        let data = place.folder.join("app");
+        let file = data.join("app.sqlite");
+
+        // The first copy of the app starts, and a reply begins to arrive.
+        let (first, first_alone) = super::mark_if_alone(Store::open(&file), &file);
+        let first = first.expect("the database");
+        assert!(first_alone.is_some(), "the first copy is alone");
+        let turn = first
+            .begin_turn(place.a, "first", "maker/model", "Hello?")
+            .expect("a turn");
+        first.save_turn(turn, &arriving("Hel")).expect("saved");
+
+        // A second copy starts while the reply is arriving. It is not
+        // alone, so it leaves the reply as it is.
+        let (second, second_alone) = super::mark_if_alone(Store::open(&file), &file);
+        let second = second.expect("the database");
+        assert!(second_alone.is_none(), "the second copy is not alone");
+        let seen = second.conversation(place.a).expect("the conversation");
+        assert_eq!((seen.turns[0].done, &seen.turns[0].error), (false, &None));
+
+        // The first copy can still save the rest of its reply.
+        first
+            .save_turn(turn, &finished("Hello to you.", 100, 20))
+            .expect("the rest is saved");
+        let seen = second.conversation(place.a).expect("the conversation");
+        assert_eq!(seen.turns[0].reply, "Hello to you.");
+        assert_eq!(seen.turns[0].error, None);
+
+        // When both have ended, the next start is alone again and marks
+        // what was cut short.
+        let cut_short = first
+            .begin_turn(place.a, "first", "maker/model", "And then?")
+            .expect("a turn");
+        drop((first, first_alone, second, second_alone));
+        let (third, third_alone) = super::mark_if_alone(Store::open(&file), &file);
+        assert!(third_alone.is_some(), "the third copy is alone");
+        let seen = third
+            .expect("the database")
+            .conversation(place.a)
+            .expect("the conversation");
+        let last = seen.turns.last().expect("a turn");
+        assert_eq!(last.id, cut_short);
+        assert!(last
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("interrupted")));
     }
 
     #[test]
