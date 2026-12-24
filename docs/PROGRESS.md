@@ -27,7 +27,7 @@ Delete this section once work has started again on the new machine.
 
 Found on the way and to be recorded in D72 continued: the engine lists its own rules for an agent first and the app's "ask about everything" after them, and the later rule wins (D45); `scripts/store.test.ts` fixes the shape of `project_add`, which is why the restart after adding a project is its own command.
 
-**Still to be read.** The installer run of the tag `v0.4.0` (run 51648203274): "Installer for Windows" succeeded; "Installer for macOS" was still waiting for a machine. Record the outcome under T0.4-09 (rule 6 if it is cancelled).
+**The tag's installers.** Run 51648203274 for the tag `v0.4.0` ended: "Installer for Windows" succeeded, and "Installer for macOS" was cancelled because no machine took it. Under rule 6 that blocks nothing; there is no macOS installer for `v0.4.0`.
 
 **Only on the old Mac, to be set up again on the new machine.**
 
@@ -501,3 +501,4 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: Pull request 40 merged (`1cfcb43`). On its last commit (`2d8ea3a`) "Checks on Windows" and "Checks on macOS" both passed, and Codex reviewed that commit with no findings. The merge commit holds the same files as that commit. Tag `v0.4.0` made on the merge commit and pushed; the installers are built by the tag's run.
 - 2026-12-24: T0.5-01, first piece: the table of agents and the four starter roles, in the backend (D72). Nothing uses them yet.
 - 2026-12-24: Handoff. Joshua moves to another machine; the state and the next step are at the top of this file. T0.5-01 is part done on `task/T0.5-01-agents`, with a commit marked as work in progress.
+- 2026-12-24: The installer run of the tag `v0.4.0` ended. Windows: built. macOS: cancelled, no machine took it (rule 6).
