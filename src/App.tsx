@@ -3,7 +3,7 @@
 // Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
 
 import { useEffect, useMemo, useState } from "react";
-import { type ChatAgent, ChatScreen } from "./chat";
+import { type ChatAgent, ChatScreen, type Earlier } from "./chat";
 import { connectToEngine } from "./conversation";
 import { EngineNotice, type EngineStatus, watchEngine } from "./engine";
 import {
@@ -17,6 +17,7 @@ import {
   type ProjectsView,
   Sidebar,
 } from "./projects";
+import { loadConversation, saverFor } from "./saving";
 import { readStorage, type Storage, StorageNotice } from "./storage";
 
 /**
@@ -27,6 +28,14 @@ function Chat({ project }: { project: Project }) {
   const call = useMemo(() => backendCall(), []);
   const [agents, setAgents] = useState<ChatAgent[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // The project's conversation as it was saved. Nothing can be typed
+  // until it has been read, so that nothing is added to a part of it.
+  const [earlier, setEarlier] = useState<Earlier | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const saver = useMemo(
+    () => (call === null ? undefined : saverFor(call, project.id)),
+    [call, project.id],
+  );
   const conversations = useMemo(
     () =>
       call === null
@@ -55,15 +64,34 @@ function Chat({ project }: { project: Project }) {
         }
       },
     );
+    loadConversation(call, project.id).then(
+      (saved) => {
+        if (!gone) {
+          setEarlier(saved);
+        }
+      },
+      (reason: unknown) => {
+        if (!gone) {
+          setUnread(typeof reason === "string" ? reason : String(reason));
+        }
+      },
+    );
     return () => {
       gone = true;
     };
-  }, [call]);
+  }, [call, project.id]);
 
+  if (unread !== null) {
+    return (
+      <p role="alert">
+        The app could not read this project&apos;s conversation: {unread}
+      </p>
+    );
+  }
   if (problem !== null) {
     return <p role="alert">The app could not list its agents: {problem}</p>;
   }
-  if (conversations === null || agents === null) {
+  if (conversations === null || agents === null || earlier === null) {
     return null;
   }
   if (agents.length === 0) {
@@ -74,6 +102,8 @@ function Chat({ project }: { project: Project }) {
       conversations={conversations}
       agents={agents}
       folder={project.folder}
+      saver={saver}
+      earlier={earlier}
     />
   );
 }

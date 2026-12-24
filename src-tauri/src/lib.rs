@@ -10,6 +10,7 @@ pub mod engine;
 pub mod projects;
 pub mod relay;
 pub mod store;
+pub mod turns;
 
 use engine::{AgentSetting, Engine, EngineSettings};
 use projects::{ChosenFolder, Project, ProjectList};
@@ -231,6 +232,52 @@ fn project_open(id: i64, store: tauri::State<'_, SharedStore>) -> Result<(), Str
     with_store(&store, |store| store.open_project(id))
 }
 
+/// A project's conversation as it was saved, with its session and usage.
+#[tauri::command]
+fn conversation_load(
+    project: i64,
+    store: tauri::State<'_, SharedStore>,
+) -> Result<turns::Conversation, String> {
+    with_store(&store, |store| store.conversation(project))
+}
+
+/// Saves a message as it is sent, before the engine is asked.
+#[tauri::command]
+fn turn_begin(
+    project: i64,
+    agent: String,
+    model: String,
+    question: String,
+    store: tauri::State<'_, SharedStore>,
+) -> Result<i64, String> {
+    with_store(&store, |store| {
+        store.begin_turn(project, &agent, &model, &question)
+    })
+}
+
+/// Saves what has come back so far, or how the turn ended.
+#[tauri::command]
+fn turn_save(
+    turn: i64,
+    progress: turns::Progress,
+    store: tauri::State<'_, SharedStore>,
+) -> Result<(), String> {
+    with_store(&store, |store| store.save_turn(turn, &progress))
+}
+
+/// Saves which session of the engine a project's conversation runs in.
+#[tauri::command]
+fn session_remember(
+    project: i64,
+    session: String,
+    agent: String,
+    store: tauri::State<'_, SharedStore>,
+) -> Result<(), String> {
+    with_store(&store, |store| {
+        store.remember_session(project, &session, &agent)
+    })
+}
+
 /// Tells the interface whether the app can save anything.
 #[tauri::command]
 fn storage_problem(store: tauri::State<'_, SharedStore>) -> Option<String> {
@@ -346,6 +393,10 @@ pub fn run() {
             project_choose_folder,
             project_add,
             project_open,
+            conversation_load,
+            turn_begin,
+            turn_save,
+            session_remember,
             engine_agents,
             engine_open,
             engine_read,

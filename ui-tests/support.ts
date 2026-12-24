@@ -131,3 +131,43 @@ export async function withAnOpenProject(): Promise<string> {
   }
   return addProject("UI test project");
 }
+
+/** The questions of the conversation on the screen, oldest first. */
+export function readQuestions(): Promise<string[]> {
+  return browser.execute(() =>
+    [
+      ...document.querySelectorAll(
+        'section[aria-label="Conversation"] ol > li > p:first-child',
+      ),
+    ].map((question) => question.textContent ?? ""),
+  );
+}
+
+/**
+ * Types a message in the open project's conversation, sends it, and waits
+ * until its reply has ended.
+ */
+export async function sendMessage(text: string): Promise<void> {
+  // The place to type appears once the engine runs and the project's
+  // saved conversation has been read.
+  const message = $('section[aria-label="Conversation"] textarea');
+  await message.waitForExist({ timeout: 120_000 });
+  const before = (await readQuestions()).length;
+
+  await message.setValue(text);
+  expect(
+    await click('section[aria-label="Conversation"] section > button'),
+  ).toBe(true);
+
+  await browser.waitUntil(
+    () =>
+      browser.execute(
+        (count) =>
+          document.querySelectorAll(
+            'section[aria-label="Conversation"] ol > li[data-done="true"]',
+          ).length > count,
+        before,
+      ),
+    { timeout: 90_000, timeoutMsg: "the reply never finished" },
+  );
+}

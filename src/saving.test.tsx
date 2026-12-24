@@ -1,0 +1,304 @@
+// Copyright (C) 2026 Joshua Walderbach
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
+
+// Saving a conversation as it happens (features F-PROJ-1 and F-PROJ-2),
+// with a pretend engine connection and a pretend backend. The database
+// itself is tested in src-tauri/src/turns.rs.
+
+import { renderToString } from "react-dom/server";
+import { expect, test } from "vitest";
+import {
+  type ChatAgent,
+  createChat,
+  type Saver,
+  type Turn,
+  Turns,
+  Usage,
+  usageOf,
+} from "./chat";
+import {
+  type Conversations,
+  ReplyFailed,
+  type ReplyEvent,
+  type Tokens,
+} from "./conversation";
+import { saverFor } from "./saving";
+
+const agents: ChatAgent[] = [
+  { name: "first", model: "maker/model-one" },
+  { name: "second", model: "maker/model-two" },
+];
+
+const tokens = (input: number, output: number): Tokens => ({
+  input,
+  output,
+  reasoning: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+});
+
+/** Everything that happened, in the order it happened. */
+function world(
+  answer: (show: (event: ReplyEvent) => void) => Promise<string> = () =>
+    Promise.resolve("Fine."),
+) {
+  const log: string[] = [];
+  const saved: Turn[] = [];
+  let refuseBegin: string | null = null;
+  let refuseSave: string | null = null;
+
+  const conversations: Conversations = {
+    startSession: () => Promise.reject(new Error("not used by the screen")),
+    startAgentSession: (agent) => {
+      log.push(`engine: start ${agent}`);
+      return Promise.resolve("ses_new");
+    },
+    switchAgent: (sessionID, agent) => {
+      log.push(`engine: switch ${sessionID} ${agent}`);
+      return Promise.resolve();
+    },
+    ask: (sessionID, text, show) => {
+      log.push(`engine: ask ${sessionID} ${text}`);
+      return answer(show);
+    },
+  };
+  const saver: Saver = {
+    begin: (turn) => {
+      if (refuseBegin !== null) {
+        return Promise.reject(new Error(refuseBegin));
+      }
+      log.push(`save: begin ${turn.agent} ${turn.question}`);
+      return Promise.resolve(41);
+    },
+    save: (id, turn) => {
+      if (refuseSave !== null) {
+        return Promise.reject(new Error(refuseSave));
+      }
+      log.push(
+        `save: ${id} ${turn.done ? "ended" : "arriving"} "${turn.reply}"`,
+      );
+      saved.push({ ...turn });
+      return Promise.resolve();
+    },
+    session: (id, agent) => {
+      log.push(`save: session ${id} ${agent}`);
+      return Promise.resolve();
+    },
+  };
+
+  return {
+    conversations,
+    saver,
+    log,
+    saved,
+    refuseBegin: (reason: string) => {
+      refuseBegin = reason;
+    },
+    refuseSave: (reason: string) => {
+      refuseSave = reason;
+    },
+  };
+}
+
+test("a message is saved before the engine is asked, and the reply when it ends", async () => {
+  const { conversations, saver, log, saved } = world((show) => {
+    show({ type: "piece", text: "Fine." });
+    show({ type: "tokens", tokens: tokens(200, 40) });
+    return Promise.resolve("Fine.");
+  });
+  const chat = createChat(conversations, agents, () => {}, { saver });
+
+  await chat.send("How are you?", "first");
+
+  expect(log.indexOf("save: begin first How are you?")).toBe(0);
+  expect(log.indexOf("save: begin first How are you?")).toBeLessThan(
+    log.indexOf("engine: ask ses_new How are you?"),
+  );
+  expect(log.at(-1)).toBe('save: 41 ended "Fine."');
+  expect(saved.at(-1)).toMatchObject({
+    reply: "Fine.",
+    done: true,
+    error: null,
+    tokens: { input: 200, output: 40 },
+  });
+});
+
+test("the session is saved when it is opened and when it changes agent", async () => {
+  const { conversations, saver, log } = world();
+  const chat = createChat(conversations, agents, () => {}, { saver });
+
+  await chat.send("One.", "first");
+  await chat.send("Two.", "second");
+
+  expect(log).toContain("save: session ses_new first");
+  expect(log).toContain("save: session ses_new second");
+  expect(log.indexOf("save: session ses_new first")).toBeLessThan(
+    log.indexOf("engine: ask ses_new One."),
+  );
+});
+
+test("a reply is saved while it arrives, but not at every piece", async () => {
+  let time = 0;
+  const { conversations, saver, saved } = world(async (show) => {
+    for (const piece of ["a", "b", "c", "d", "e", "f"]) {
+      time += 200;
+      show({ type: "piece", text: piece });
+      await Promise.resolve();
+    }
+    return "abcdef";
+  });
+  const chat = createChat(conversations, agents, () => {}, {
+    saver,
+    now: () => time,
+  });
+
+  await chat.send("Spell it.", "first");
+
+  const arriving = saved.filter((turn) => !turn.done);
+  // Six pieces in 1.2 seconds: saved more than once, and less than six times.
+  expect(arriving.length).toBeGreaterThanOrEqual(1);
+  expect(arriving.length).toBeLessThan(6);
+  // The saves are in order, and the last one is the whole reply.
+  const lengths = saved.map((turn) => turn.reply.length);
+  expect(lengths).toEqual([...lengths].sort((one, other) => one - other));
+  expect(saved.at(-1)).toMatchObject({ reply: "abcdef", done: true });
+  expect(saved.filter((turn) => turn.done)).toHaveLength(1);
+});
+
+test("a reply that failed is saved as failed, with what had arrived", async () => {
+  const { conversations, saver, saved } = world((show) => {
+    show({ type: "piece", text: "Half" });
+    return Promise.reject(new ReplyFailed("The connection was lost.", "Half"));
+  });
+  const chat = createChat(conversations, agents, () => {}, { saver });
+
+  await chat.send("Hello.", "first");
+
+  expect(saved.at(-1)).toMatchObject({
+    reply: "Half",
+    done: true,
+    error: "The connection was lost.",
+    tokens: null,
+  });
+});
+
+test("a message that cannot be saved is not sent", async () => {
+  const { conversations, saver, log, refuseBegin } = world();
+  refuseBegin("The app cannot use its database file.");
+  const views: Turn[][] = [];
+  const chat = createChat(conversations, agents, (turns) => views.push(turns), {
+    saver,
+  });
+
+  await chat.send("Hello.", "first");
+
+  expect(log.filter((line) => line.startsWith("engine:"))).toEqual([]);
+  const turn = views.at(-1)?.at(-1);
+  expect(turn?.done).toBe(true);
+  expect(turn?.error).toContain("could not be saved, so it was not sent");
+  expect(turn?.error).toContain("database");
+});
+
+test("a reply that cannot be saved is still shown, and says it was not saved", async () => {
+  const { conversations, saver, refuseSave } = world();
+  refuseSave("The disk is full.");
+  const views: Turn[][] = [];
+  const chat = createChat(conversations, agents, (turns) => views.push(turns), {
+    saver,
+  });
+
+  await chat.send("Hello.", "first");
+
+  const turn = views.at(-1)?.at(-1);
+  expect(turn).toMatchObject({ reply: "Fine.", done: true, error: null });
+  expect(turn?.notes.join(" ")).toContain("could not be saved");
+  expect(turn?.notes.join(" ")).toContain("The disk is full.");
+});
+
+test("a conversation that was saved is shown again and carried on in its session", async () => {
+  const { conversations, saver, log } = world();
+  const earlier: Turn[] = [
+    {
+      agent: "first",
+      model: "maker/model-one",
+      question: "Earlier question.",
+      reply: "Earlier reply.",
+      notes: [],
+      tokens: tokens(100, 20),
+      error: null,
+      done: true,
+    },
+  ];
+  const views: Turn[][] = [];
+  const chat = createChat(conversations, agents, (turns) => views.push(turns), {
+    saver,
+    earlier: { turns: earlier, session: { id: "ses_kept", agent: "first" } },
+  });
+
+  await chat.send("And now?", "second");
+
+  // No new session: the kept one is handed to the other agent.
+  expect(log.filter((line) => line.startsWith("engine:"))).toEqual([
+    "engine: switch ses_kept second",
+    "engine: ask ses_kept And now?",
+  ]);
+  expect(views.at(-1)?.map((turn) => turn.question)).toEqual([
+    "Earlier question.",
+    "And now?",
+  ]);
+});
+
+test("the project's usage is the sum of its replies' tokens", () => {
+  const turn = (used: Tokens | null): Turn => ({
+    agent: "first",
+    model: "maker/model-one",
+    question: "Q",
+    reply: "R",
+    notes: [],
+    tokens: used,
+    error: null,
+    done: true,
+  });
+  const turns = [turn(tokens(100, 20)), turn(null), turn(tokens(200, 40))];
+
+  expect(usageOf(turns)).toMatchObject({ input: 300, output: 60 });
+  const html = renderToString(<Usage turns={turns} />);
+  expect(html).toContain("300");
+  expect(html).toContain("60");
+  expect(html).toContain("in this project");
+  // The conversation itself is unchanged by showing its usage.
+  expect(renderToString(<Turns turns={turns} />)).toContain("R");
+});
+
+test("the saver sends each thing to the backend by name, for its own project", async () => {
+  const calls: string[] = [];
+  const saver = saverFor((command, args) => {
+    calls.push(`${command} ${JSON.stringify(args)}`);
+    return Promise.resolve(command === "turn_begin" ? 7 : null);
+  }, 3);
+
+  const id = await saver.begin({
+    agent: "first",
+    model: "maker/model-one",
+    question: "Hello.",
+  });
+  await saver.save(id, {
+    agent: "first",
+    model: "maker/model-one",
+    question: "Hello.",
+    reply: "Hi.",
+    notes: ["a note"],
+    tokens: tokens(1, 2),
+    error: null,
+    done: true,
+  });
+  await saver.session("ses_1", "first");
+
+  expect(id).toBe(7);
+  expect(calls).toEqual([
+    'turn_begin {"project":3,"agent":"first","model":"maker/model-one","question":"Hello."}',
+    'turn_save {"turn":7,"progress":{"reply":"Hi.","notes":["a note"],"tokens":{"input":1,"output":2,"reasoning":0,"cacheRead":0,"cacheWrite":0},"error":null,"done":true}}',
+    'session_remember {"project":3,"session":"ses_1","agent":"first"}',
+  ]);
+});
