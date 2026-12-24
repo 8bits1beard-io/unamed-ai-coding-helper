@@ -276,10 +276,15 @@ pub fn apply_engines_own(agents: &mut [AgentSetting], choices: &[KeyedChoice], p
 }
 
 /// The engine's name for the provider that is one server: its kind and
-/// its address, in letters, digits and dashes.
+/// its address, in letters, digits and dashes. Two different addresses
+/// never get the same name. A plain address, made of letters, digits,
+/// dots and one colon, is spelt with a dash for each dot and for the
+/// colon. Any other address, one with a dash of its own for example,
+/// would read the same as a plain one that way, so it also carries a
+/// number worked out from the whole address.
 pub fn provider_of(kind: Kind, address: &str) -> String {
-    let place: String = address
-        .trim_start_matches("http://")
+    let rest = address.trim_start_matches("http://");
+    let place: String = rest
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
@@ -287,7 +292,24 @@ pub fn provider_of(kind: Kind, address: &str) -> String {
         Kind::Ollama => "ollama",
         Kind::LmStudio => "lmstudio",
     };
-    format!("{kind}-{place}")
+    let plain = rest
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == ':')
+        && rest.matches(':').count() <= 1;
+    if plain {
+        format!("{kind}-{place}")
+    } else {
+        format!("{kind}-{place}-x{:016x}", number_of(rest))
+    }
+}
+
+/// A number worked out from a text, the same on every machine and in
+/// every version of the app (FNV-1a, 64 bits). It tells addresses apart;
+/// it protects nothing.
+fn number_of(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |number, byte| {
+        (number ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 /// Puts the choices into the engine's terms. Each agent with a choice
@@ -862,5 +884,60 @@ mod tests {
         let written = apply_keyed(&mut agents, &choices[..1], &[], "pass-abc");
         assert!(written.is_empty());
         assert_eq!(agents[1].model, "openai/some-model");
+    }
+
+    #[test]
+    fn servers_whose_addresses_differ_only_in_punctuation_are_different_providers() {
+        let alike = [
+            "http://gpu-1.local:11434",
+            "http://gpu.1.local:11434",
+            "http://gpu-1-local:11434",
+            "http://gpu_1.local:11434",
+            "http://[::1]:11434",
+            "http://--1-:11434",
+        ];
+        let mut names: Vec<String> = alike
+            .iter()
+            .map(|address| provider_of(Kind::Ollama, address))
+            .collect();
+        // Each is a name the engine takes: letters, digits and dashes.
+        for name in &names {
+            assert!(
+                name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
+                "{name}"
+            );
+        }
+        // The plain address is spelt as before, and is the same each time.
+        assert_eq!(names[1], "ollama-gpu-1-local-11434");
+        assert_eq!(names[0], provider_of(Kind::Ollama, alike[0]));
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), alike.len());
+
+        // The spec's case: two agents on two such servers each keep their
+        // own server.
+        let mut agents = vec![
+            AgentSetting {
+                name: "first".to_owned(),
+                model: "own/one".to_owned(),
+            },
+            AgentSetting {
+                name: "second".to_owned(),
+                model: "own/two".to_owned(),
+            },
+        ];
+        let choice = |agent: &str, address: &str| Choice {
+            agent: agent.to_owned(),
+            kind: Kind::Ollama,
+            address: address.to_owned(),
+            model: "same:latest".to_owned(),
+        };
+        let providers = apply(
+            &mut agents,
+            &[choice("first", alike[0]), choice("second", alike[1])],
+        );
+        assert_eq!(providers.len(), 2);
+        assert_ne!(providers[0].id, providers[1].id);
+        assert_ne!(agents[0].model, agents[1].model);
     }
 }

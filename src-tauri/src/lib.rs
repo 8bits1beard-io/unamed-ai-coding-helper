@@ -318,6 +318,17 @@ struct Restarting {
 type SharedRestarting = Arc<Restarting>;
 
 impl Restarting {
+    /// Whether the engine could be started again now. Asked before a
+    /// change is saved, so that a change the app has to refuse is not
+    /// kept and then met again at the next start.
+    fn ready(&self) -> Result<(), String> {
+        let state = self
+            .engine
+            .lock()
+            .map_err(|_| "The app lost track of the engine.".to_owned())?;
+        restart_problem(&state).map_or(Ok(()), Err)
+    }
+
     /// Stops the engine and starts it again with these settings.
     fn with(&self, settings: Result<EngineSettings, String>) -> Result<(), String> {
         restart_engine(&self.engine, &self.agents, &self.relay, settings)
@@ -402,6 +413,17 @@ fn settings_now(
     Ok(settings)
 }
 
+/// Why the engine cannot be started again now, if it cannot.
+fn restart_problem(state: &EngineState) -> Option<String> {
+    match state {
+        EngineState::Starting => {
+            Some("The engine is still starting. Try again in a moment.".to_owned())
+        }
+        EngineState::Stopped => Some("The app is closing.".to_owned()),
+        EngineState::Running(_) | EngineState::Failed(_) => None,
+    }
+}
+
 /// Stops the engine and starts it again with other settings. Open
 /// replies are closed first. Refused while the engine is still starting,
 /// so that two starts never run side by side, and once the app is
@@ -416,12 +438,8 @@ fn restart_engine(
         let mut state = engine
             .lock()
             .map_err(|_| "The app lost track of the engine.".to_owned())?;
-        match *state {
-            EngineState::Starting => {
-                return Err("The engine is still starting. Try again in a moment.".to_owned())
-            }
-            EngineState::Stopped => return Err("The app is closing.".to_owned()),
-            EngineState::Running(_) | EngineState::Failed(_) => {}
+        if let Some(problem) = restart_problem(&state) {
+            return Err(problem);
         }
         std::mem::replace(&mut *state, EngineState::Starting)
     };
@@ -466,6 +484,7 @@ async fn agent_model_choose(
         Arc::clone(&keyed),
     );
     while_asking_servers(move || {
+        restarting.ready()?;
         let known = engine::app_agents();
         let settings = with_store(&store, |store| {
             match &chosen {
@@ -579,6 +598,7 @@ async fn provider_remove(
         Arc::clone(&keyed),
     );
     while_asking_servers(move || {
+        restarting.ready()?;
         let settings = with_store(&store, |store| {
             let removed = providers::remove_endpoint(store, keyed.vault.as_ref(), endpoint)?;
             tell_the_listener(store, &keyed)?;
@@ -663,6 +683,7 @@ async fn agent_model_choose_keyed(
                 reached.name
             ));
         }
+        restarting.ready()?;
         let settings = with_store(&store, |store| {
             store.choose_keyed(&agent, &reached.id, &model)?;
             Ok(settings_now(&restarting.base.0, store, &keyed))
@@ -882,6 +903,7 @@ async fn agent_model_choose_chatgpt(
                     .to_owned(),
             );
         }
+        restarting.ready()?;
         let settings = with_store(&store, |store| {
             store.choose_keyed(&agent, sign_in::OPENAI, &model)?;
             Ok(settings_now(&restarting.base.0, store, &keyed))
@@ -907,6 +929,7 @@ async fn chatgpt_sign_out(
         Arc::clone(&keyed),
     );
     with_the_engine(&engine, move |ask| {
+        restarting.ready()?;
         sign_in::sign_out(ask)?;
         let settings = with_store(&store, |store| {
             let mut was_used = false;
@@ -1458,6 +1481,40 @@ mod tests {
         // Nothing else is in what the interface is given.
         let shown = serde_json::to_value(&ended).expect("JSON");
         assert_eq!(shown.as_object().expect("an object").len(), 2);
+    }
+
+    #[test]
+    fn a_change_that_needs_a_restart_is_refused_before_it_is_saved_while_the_engine_starts() {
+        use super::{
+            restart_problem, BaseSettings, EngineState, Restarting, SharedAgents, SharedRelay,
+        };
+        assert_eq!(
+            restart_problem(&EngineState::Starting).as_deref(),
+            Some("The engine is still starting. Try again in a moment.")
+        );
+        assert_eq!(
+            restart_problem(&EngineState::Stopped).as_deref(),
+            Some("The app is closing.")
+        );
+        // An engine that failed can be started again with other settings.
+        assert_eq!(
+            restart_problem(&EngineState::Failed("it broke".to_owned())),
+            None
+        );
+
+        // What the commands ask before they save anything.
+        let restarting = Restarting {
+            engine: SharedEngine::default(),
+            agents: SharedAgents::default(),
+            relay: SharedRelay::default(),
+            base: BaseSettings(Err("no engine in this test".to_owned())),
+        };
+        assert_eq!(
+            restarting.ready(),
+            Err("The engine is still starting. Try again in a moment.".to_owned())
+        );
+        *restarting.engine.lock().expect("the state") = EngineState::Failed("it broke".to_owned());
+        assert_eq!(restarting.ready(), Ok(()));
     }
 
     #[test]
