@@ -26,6 +26,9 @@ tauri-plugin-wdio-webdriver = { version = "=2.0.0", optional = true }
 # itself, to read the engine's answers and to write its own.
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
+# The app's own database (decision D18). SQLite is compiled into the app, so
+# users install nothing extra.
+rusqlite = { version = "=0.44.0", features = ["bundled"] }
 
 [features]
 # Builds in the driver that the UI tests use to control the app. It is off

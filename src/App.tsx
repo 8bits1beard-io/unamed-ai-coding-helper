@@ -11,6 +11,7 @@ import {
   ENGINE_THROUGH_BACKEND,
   fetchThroughBackend,
 } from "./engine-fetch";
+import { readStorage, type Storage, StorageNotice } from "./storage";
 
 /** The chat screen, once the engine runs and its agents are known. */
 function Chat() {
@@ -64,22 +65,32 @@ function Chat() {
 
 export function App() {
   const [engine, setEngine] = useState<EngineStatus | null>(null);
+  const [storage, setStorage] = useState<Storage | null>(null);
 
   useEffect(() => {
     let gone = false;
     void watchEngine({ show: setEngine, stopped: () => gone });
+    void readStorage(backendCall()).then((found) => {
+      if (!gone) {
+        setStorage(found);
+      }
+    });
     return () => {
       gone = true;
     };
   }, []);
 
   return (
-    // The state is carried on the screen so that the UI tests of the real
-    // app can read it. It is not shown.
-    <main data-engine={engine?.state ?? "unknown"}>
+    // The states are carried on the screen so that the UI tests of the real
+    // app can read them. They are not shown.
+    <main
+      data-engine={engine?.state ?? "unknown"}
+      data-storage={storage?.state ?? "unknown"}
+    >
       <p>
         {__PRODUCT_NAME__} {__PRODUCT_VERSION__}
       </p>
+      <StorageNotice storage={storage} />
       <EngineNotice status={engine} />
       {engine?.state === "starting" ? <p>The engine is starting.</p> : null}
       {engine?.state === "running" ? <Chat /> : null}

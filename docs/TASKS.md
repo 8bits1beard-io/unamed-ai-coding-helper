@@ -23,7 +23,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Serves: build plan section 4 and section 7.
 - Work: this list, through the normal cycle. No code.
 - Checks: the GitHub jobs pass and a Codex review arrives.
-- Status: done in its pull request
+- Status: done, pull request 28 (D51). Codex reviewed with no findings.
 
 ### T0.3-01 The database
 
@@ -36,7 +36,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - A file that is not a database is refused with a clear message and is not overwritten.
   - The license check passes with the new crate, and the app's settings still give the interface no access to the database.
 - Checks: the tests pass on both systems; `npm run build:local` passes; the installers still build.
-- Status: open
+- Status: done in its pull request (D52)
 
 ### T0.3-02 Projects
 

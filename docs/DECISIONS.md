@@ -552,3 +552,13 @@ Working choices behind the task list, made by the agent under Joshua's standing 
 - **Notes go in at the head of a new session, with no reply asked for.** Found by trial: the client's `session.synthetic` with `resume: false` does that, and the first request to the model then holds the notes before the user's first message. T0.3-06 decides whether to use it.
 - **The folder is chosen with the system's own folder window.** That needs Tauri's dialog plugin, a new dependency; T0.3-02 checks its license and records it, or uses another way if it does not pass.
 - **Not in this stage:** renaming or removing a project. The spec does not ask for either; both are in `docs/IDEAS.md`.
+
+## D52. The app's database (2026-12-23, task T0.3-01)
+
+- **What and where.** One SQLite file, `app.sqlite`, in the app's data folder, beside the engine's folder and not in it. `rusqlite` 0.44.0 with its `bundled` feature, which compiles SQLite 3.55.0 into the app; this confirms the point D18 left open. It brought 12 crates, all MIT, Apache-2.0 or Zlib, and the license check passes.
+- **Only the backend touches it** (D18). One Rust file opens a database, the app opens exactly one, and a test holds both. The interface has no SQL in it and no way to send any.
+- **The file knows its own layout.** SQLite's `user_version` counts the steps taken, and `application_id` marks the file as this app's. A step is SQL that is only ever added to the end of a list; each is taken whole or not at all, with the version raised in the same change.
+- **A file the app cannot safely use is refused and left exactly as it is**, byte for byte: a layout newer than the app knows, a database that belongs to another program, and a file that is not a database. Nothing is written before those three checks. The app then runs without a database, and the screen says in an alert why, and that nothing will be saved until it is put right. It does not move the file aside or start a fresh one: that would hide the user's earlier work from them without asking.
+- **Safe against a crash.** Write-ahead logging with full synchronous writes, so a change is in the file before the app goes on and a change cut short is undone at the next start. Foreign keys are on.
+- **The first layout** holds one table, for small things the app remembers between runs by name. The tables for projects come with their tasks.
+- **The sign-in condition (D38) still holds.** The source check of T0.2-10 forbids the backend's ordinary ways of reading a file, and still passes: the database is opened through `rusqlite`, at one fixed path outside the engine's folder.
