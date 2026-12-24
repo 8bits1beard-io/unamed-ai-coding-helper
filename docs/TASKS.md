@@ -96,7 +96,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - A sign-in that is cancelled or fails leaves the app as it was and says why.
   - Nothing the sign-in gives is returned to the interface or written to a log.
 - Checks: the tests pass on both systems. Joshua's own sign-in with his plan is a hand check and holds up nothing (standing rule 4).
-- Status: open
+- Status: waiting on Joshua (D64). As the app runs the engine today, the engine offers no OpenAI sign-in and no list of models through its interface; the likely cause is the catalogue fetch that is switched off, which is his to decide.
 
 ### T0.4-07 Claude plan
 
