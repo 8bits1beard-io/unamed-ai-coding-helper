@@ -277,11 +277,14 @@ function Local({
   storageReady,
   starts,
   onEngineRestart,
+  onChanging,
 }: {
   storageReady: boolean;
   /** How often the engine was started again, here or elsewhere. */
   starts: number;
   onEngineRestart: () => void;
+  /** Told while a change that starts the engine again is being made. */
+  onChanging: (yes: boolean) => void;
 }) {
   const call = useMemo(() => backendCall(), []);
   const [view, setView] = useState<ServersView>(NO_SERVERS);
@@ -293,8 +296,9 @@ function Local({
             restarted: onEngineRestart,
             // Starting the engine again would cut a reply short.
             busy: () => FLIGHTS.any(),
+            changing: onChanging,
           }),
-    [call, onEngineRestart],
+    [call, onEngineRestart, onChanging],
   );
 
   useEffect(() => {
@@ -332,10 +336,13 @@ function Keyed({
   storageReady,
   starts,
   onEngineRestart,
+  onChanging,
 }: {
   storageReady: boolean;
   starts: number;
   onEngineRestart: () => void;
+  /** Told while a change that starts the engine again is being made. */
+  onChanging: (yes: boolean) => void;
 }) {
   const call = useMemo(() => backendCall(), []);
   const [view, setView] = useState<ProvidersView>(NO_PROVIDERS);
@@ -347,8 +354,9 @@ function Keyed({
             restarted: onEngineRestart,
             // Starting the engine again would cut a reply short.
             busy: () => FLIGHTS.any(),
+            changing: onChanging,
           }),
-    [call, onEngineRestart],
+    [call, onEngineRestart, onChanging],
   );
 
   useEffect(() => {
@@ -385,11 +393,14 @@ function ChatGpt({
   engineRuns,
   starts,
   onEngineRestart,
+  onChanging,
 }: {
   storageReady: boolean;
   engineRuns: boolean;
   starts: number;
   onEngineRestart: () => void;
+  /** Told while a change that starts the engine again is being made. */
+  onChanging: (yes: boolean) => void;
 }) {
   const call = useMemo(() => backendCall(), []);
   const [view, setView] = useState<ChatGptView>(NO_CHATGPT);
@@ -401,8 +412,9 @@ function ChatGpt({
             restarted: onEngineRestart,
             // Starting the engine again would cut a reply short.
             busy: () => FLIGHTS.any(),
+            changing: onChanging,
           }),
-    [call, onEngineRestart],
+    [call, onEngineRestart, onChanging],
   );
 
   useEffect(() => {
@@ -470,6 +482,13 @@ export function App() {
     () => setStarts((count) => count + 1),
     [],
   );
+  // Counts the changes of a model that are being made now.
+  const [changes, setChanges] = useState(0);
+  const modelChanging = useCallback(
+    (yes: boolean) =>
+      setChanges((count) => Math.max(0, count + (yes ? 1 : -1))),
+    [],
+  );
 
   useEffect(() => {
     let gone = false;
@@ -504,26 +523,35 @@ export function App() {
       <StorageNotice storage={storage} />
       <EngineNotice status={engine} />
       {engine?.state === "starting" ? <p>The engine is starting.</p> : null}
+      {engine?.state === "running" && changes > 0 ? (
+        <p data-part="model-changing">A model is being changed.</p>
+      ) : null}
       {storage?.state === "ready" ? (
-        <Workspace engineRuns={engine?.state === "running"} />
+        // While a model is being changed no reply may begin: the engine
+        // is about to be stopped. The chat is away for that long, as it is
+        // while the engine starts.
+        <Workspace engineRuns={engine?.state === "running" && changes === 0} />
       ) : null}
       {/* Last on the page, after everything the earlier stages put there. */}
       <Local
         storageReady={storage?.state === "ready"}
         starts={starts}
         onEngineRestart={engineRestarted}
+        onChanging={modelChanging}
       />
       <Claude />
       <Keyed
         storageReady={storage?.state === "ready"}
         starts={starts}
         onEngineRestart={engineRestarted}
+        onChanging={modelChanging}
       />
       <ChatGpt
         storageReady={storage?.state === "ready"}
         engineRuns={engine?.state === "running"}
         starts={starts}
         onEngineRestart={engineRestarted}
+        onChanging={modelChanging}
       />
     </main>
   );

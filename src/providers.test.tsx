@@ -367,3 +367,44 @@ test("before anything is read the screen says so and offers the form", () => {
     /<input[^>]*type="password"[^>]*data-part="provider-key"/,
   );
 });
+
+test("a model change says that it is under way from before the backend is asked until it is over", async () => {
+  // The window keeps the chat closed for that long: the provider can be
+  // slow to list its models, and the engine is started again at the end.
+  const said: string[] = [];
+  const backend = pretend();
+  const call: typeof backend.call = (command, args) => {
+    said.push(command);
+    return backend.call(command, args);
+  };
+  const views: ProvidersView[] = [];
+  const providers = createProviders(call, (view) => views.push(view), {
+    changing: (yes) => said.push(yes ? "CHANGING" : "CHANGED"),
+  });
+  await providers.load();
+  await providers.saveKey("key-openai", KEY);
+  backend.lists.set("key-openai", ["alpha"]);
+  said.length = 0;
+
+  await providers.choose("first", "key-openai", "alpha");
+
+  expect(said[0]).toBe("CHANGING");
+  expect(said[1]).toBe("agent_model_choose_keyed");
+  expect(said.at(-1)).toBe("CHANGED");
+  expect(said.filter((word) => word === "CHANGING")).toHaveLength(1);
+
+  // A change the backend refuses is over too.
+  backend.refuseWith("The engine is still starting. Try again in a moment.");
+  said.length = 0;
+  await providers.choose("second", "key-openai", "alpha");
+  expect(said).toEqual(["CHANGING", "agent_model_choose_keyed", "CHANGED"]);
+
+  // One that never starts, because a reply is arriving, says nothing.
+  const quiet: string[] = [];
+  const busy = createProviders(backend.call, () => {}, {
+    busy: () => true,
+    changing: (yes) => quiet.push(String(yes)),
+  });
+  await busy.choose("first", "key-openai", "alpha");
+  expect(quiet).toEqual([]);
+});

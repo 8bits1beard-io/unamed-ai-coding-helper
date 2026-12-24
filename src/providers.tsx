@@ -81,11 +81,18 @@ export function createProviders(
   {
     restarted = () => {},
     busy = () => false,
+    changing = () => {},
   }: {
     /** Called when a change made the backend start the engine again. */
     restarted?: () => void;
     /** Whether a reply is arriving somewhere in this window. */
     busy?: () => boolean;
+    /**
+     * Told when a change that starts the engine again begins (true) and
+     * when it is over. No reply may begin in between: the backend may be
+     * a while checking the change, and then stops the engine.
+     */
+    changing?: (yes: boolean) => void;
   } = {},
 ): {
   /** Reads the providers, the agents and the models chosen. */
@@ -153,6 +160,7 @@ export function createProviders(
       });
       return;
     }
+    changing(true);
     set({ choosing: true });
     try {
       await work();
@@ -161,6 +169,8 @@ export function createProviders(
       set({ choosing: false, problem: null });
     } catch (problem) {
       set({ choosing: false, problem: words(problem) });
+    } finally {
+      changing(false);
     }
   };
 

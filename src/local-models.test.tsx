@@ -541,3 +541,32 @@ test("a server added or removed while the servers are being asked is not undone 
   expect(all.at(-1)?.looking).toBe(false);
   expect(all.at(-1)?.servers).toEqual([OLLAMA_HERE, LM_STUDIO_HERE, added]);
 });
+
+test("a model change says that it is under way from before the backend is asked until it is over", async () => {
+  const backend = pretendChoices();
+  const said: string[] = [];
+  const call = (command: string, args?: Record<string, unknown>) => {
+    said.push(command);
+    return backend.call(command, args);
+  };
+  const servers = createServers(call, () => {}, {
+    changing: (yes) => said.push(yes ? "CHANGING" : "CHANGED"),
+  });
+  await servers.load();
+  said.length = 0;
+
+  await servers.choose("first", OLLAMA_HERE, "llama4:latest");
+
+  expect(said[0]).toBe("CHANGING");
+  expect(said[1]).toBe("agent_model_choose");
+  expect(said.at(-1)).toBe("CHANGED");
+
+  // One that never starts, because a reply is arriving, says nothing.
+  const quiet: string[] = [];
+  const busy = createServers(backend.call, () => {}, {
+    busy: () => true,
+    changing: (yes) => quiet.push(String(yes)),
+  });
+  await busy.choose("first", OLLAMA_HERE, "llama4:latest");
+  expect(quiet).toEqual([]);
+});
