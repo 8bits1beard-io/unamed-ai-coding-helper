@@ -16,6 +16,16 @@ import {
   type StandIn,
   startStandIn,
 } from "./scripts/test-support/stand-in-model.ts";
+import {
+  type StandInServer,
+  startStandInServer,
+  USUAL_PORTS,
+} from "./scripts/test-support/stand-in-servers.ts";
+import {
+  MODELS_ON_THE_NETWORK,
+  MODELS_ON_THIS_MACHINE,
+  SERVER_ON_THE_NETWORK_PORT,
+} from "./ui-tests/support.ts";
 
 // The chat test talks to the stand-in model, not to a real one. The app
 // made for the UI tests, and only that one, takes its models from this
@@ -42,6 +52,11 @@ process.env.UI_TEST_PROJECT_FOLDERS = ["one", "two", "three", "four", "five"]
   .join(delimiter);
 
 let standIn: StandIn | undefined;
+// For the local models test: a stand-in for Ollama at Ollama's usual
+// address on this machine, which the app looks at by itself, and one for
+// LM Studio at another port, which plays a server on the user's network.
+// Nothing listens at LM Studio's usual port.
+const servers: StandInServer[] = [];
 
 const application =
   process.platform === "win32"
@@ -65,9 +80,24 @@ export const config: WebdriverIO.Config = {
   logLevel: "warn",
   onPrepare: async () => {
     standIn = await startStandIn({ port: STAND_IN_PORT });
+    servers.push(
+      await startStandInServer(
+        "ollama",
+        MODELS_ON_THIS_MACHINE,
+        USUAL_PORTS.ollama,
+      ),
+      await startStandInServer(
+        "lmstudio",
+        MODELS_ON_THE_NETWORK,
+        SERVER_ON_THE_NETWORK_PORT,
+      ),
+    );
   },
   onComplete: async () => {
     await standIn?.stop();
+    for (const server of servers) {
+      await server.stop();
+    }
     rmSync(PROJECT_FOLDERS, { recursive: true, force: true, maxRetries: 5 });
   },
 };

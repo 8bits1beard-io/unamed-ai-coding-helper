@@ -536,7 +536,7 @@ fn join_pieces(mut body: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Splits a raw reply into its status and its body.
-fn read_reply(raw: &[u8]) -> Option<(u16, String)> {
+pub(crate) fn read_reply(raw: &[u8]) -> Option<(u16, String)> {
     let end = raw.windows(4).position(|four| four == b"\r\n\r\n")?;
     let head = std::str::from_utf8(&raw[..end]).ok()?;
     let body = &raw[end + 4..];

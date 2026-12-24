@@ -211,6 +211,48 @@ test("the stand-in refuses a model it does not offer, and anything but a chat re
   );
 });
 
+test("the stand-in can ask for a key, and refuses a request without it", async () => {
+  const started = await startStandIn({ key: "sk-stand-in-test-key" });
+  standIns.push(started);
+  const askWith = (authorization?: string) =>
+    fetch(`${started.url}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(authorization === undefined ? {} : { authorization }),
+      },
+      body: JSON.stringify({
+        model: "alpha",
+        stream: true,
+        messages: [{ role: "user", content: "Say hello." }],
+      }),
+    });
+
+  for (const wrong of [undefined, "Bearer sk-another-key", "Bearer "]) {
+    const refused = await askWith(wrong);
+    expect(refused.status).toBe(401);
+    const said = await refused.text();
+    expect(said).toContain(STAND_IN_MARKER);
+    // It does not say what the key is.
+    expect(said).not.toContain("sk-stand-in-test-key");
+  }
+  expect(started.refused).toBe(3);
+  expect(started.requests).toHaveLength(0);
+
+  const taken = await askWith("Bearer sk-stand-in-test-key");
+  expect(taken.status).toBe(200);
+  await taken.text();
+  expect(started.requests).toHaveLength(1);
+  expect(started.refused).toBe(3);
+});
+
+test("the stand-in asks for no key unless it is told to", async () => {
+  const started = await standIn();
+
+  expect((await ask(started.url, "alpha")).status).toBe(200);
+  expect(started.refused).toBe(0);
+});
+
 test("the stand-in listens on this machine's own address only", async () => {
   const { url } = await standIn();
 

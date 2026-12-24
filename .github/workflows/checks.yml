@@ -72,6 +72,12 @@ jobs:
       - name: Run the full checks
         run: npm run check
 
+      - name: Run the keychain tests against the system's keychain
+        # Saves, reads and removes test entries in this runner's own
+        # keychain: the macOS Keychain or the Windows Credential Manager.
+        if: ${{ !cancelled() }}
+        run: npm run test:keychain
+
       - name: Build the app without an installer
         # Runs even when the checks fail, so one run shows both results.
         if: ${{ !cancelled() }}

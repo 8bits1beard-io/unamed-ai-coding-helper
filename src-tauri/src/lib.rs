@@ -6,10 +6,13 @@ use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
 
+pub mod claude_code;
 pub mod engine;
+pub mod local;
 pub mod notes;
 pub mod projects;
 pub mod relay;
+pub mod secrets;
 pub mod store;
 pub mod turns;
 
@@ -295,6 +298,58 @@ fn notes_save(
     with_store(&store, |store| store.set_notes(project, &notes))
 }
 
+/// Whether Claude Code is on this computer (feature F-PROV-3). The app
+/// looks for the program by name and does nothing else with it.
+#[tauri::command]
+fn claude_code_status() -> claude_code::Status {
+    claude_code::status()
+}
+
+/// The longest the app waits for a model server at each step.
+const SERVER_LIMIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Runs work that waits on a model server away from the threads that
+/// serve the window.
+async fn while_asking_servers<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| "The app stopped before the model servers answered.".to_owned())?
+}
+
+/// The model servers on the user's own machines and the models each
+/// holds: Ollama and LM Studio at their usual addresses on this machine,
+/// then the addresses the user added (feature F-PROV-4). If the database
+/// cannot be read, the two on this machine are still looked at.
+#[tauri::command]
+async fn local_servers(store: tauri::State<'_, SharedStore>) -> Result<Vec<local::Server>, String> {
+    let saved = with_store(&store, Store::servers).unwrap_or_default();
+    while_asking_servers(move || Ok(local::survey(&saved, SERVER_LIMIT))).await
+}
+
+/// Adds the model server at an address the user typed. It is kept only
+/// if Ollama or LM Studio answers there.
+#[tauri::command]
+async fn local_server_add(
+    address: String,
+    store: tauri::State<'_, SharedStore>,
+) -> Result<local::Server, String> {
+    let store = Arc::clone(&store);
+    while_asking_servers(move || {
+        local::add(&address, SERVER_LIMIT, |kind, address| {
+            with_store(&store, |store| store.add_server(kind, address))
+        })
+    })
+    .await
+}
+
+/// Forgets a model server the user added.
+#[tauri::command]
+fn local_server_remove(id: i64, store: tauri::State<'_, SharedStore>) -> Result<(), String> {
+    with_store(&store, |store| store.remove_server(id))
+}
+
 /// Tells the interface whether the app can save anything.
 #[tauri::command]
 fn storage_problem(store: tauri::State<'_, SharedStore>) -> Option<String> {
@@ -416,6 +471,10 @@ pub fn run() {
             session_remember,
             notes_load,
             notes_save,
+            claude_code_status,
+            local_servers,
+            local_server_add,
+            local_server_remove,
             engine_agents,
             engine_open,
             engine_read,

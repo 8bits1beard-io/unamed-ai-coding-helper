@@ -68,6 +68,13 @@ pub(crate) const STEPS: &[Step] = &[
     // 4: each project's notes: its goals, what was decided, and where
     // work stopped. A project without notes has the empty text.
     "ALTER TABLE projects ADD COLUMN notes TEXT NOT NULL DEFAULT '';",
+    // 5: model servers on the user's network, by the address the user
+    // typed. The two usual addresses on this machine are not kept here.
+    "CREATE TABLE servers (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('ollama', 'lmstudio')),
+        address TEXT NOT NULL UNIQUE CHECK (length(address) > 0)
+    ) STRICT;",
 ];
 
 /// The app's database, open.

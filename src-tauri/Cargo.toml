@@ -32,8 +32,17 @@ rusqlite = { version = "=0.44.0", features = ["bundled"] }
 # The system's own window for choosing a folder. Opened from this side
 # only, so the interface cannot name a folder itself (decision D53).
 rfd = { version = "=0.18.0", default-features = false }
+# The operating system's keychain, for keys and tokens (decision D18,
+# feature F-PROV-1): the macOS Keychain and the Windows Credential Manager.
+keyring = { version = "=3.6.3", default-features = false, features = ["apple-native", "windows-native"] }
 
 [features]
 # Builds in the driver that the UI tests use to control the app. It is off
 # unless asked for, and a release build with it on does not compile.
 ui-test = ["dep:tauri-plugin-wdio-webdriver"]
+
+# The tests that write to the real keychain. They are not run with the
+# others, only when named: `npm run test:keychain` (decision D59).
+[[test]]
+name = "keychain"
+test = false
