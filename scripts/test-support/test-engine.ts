@@ -56,11 +56,13 @@ function ended(child: ChildProcess): Promise<void> {
 
 /**
  * Starts the engine with `settings` as its settings file, inside `folder`.
- * Everything the engine keeps goes under `folder`.
+ * Everything the engine keeps goes under `folder`. `extra` is added to
+ * the engine's environment, in memory only.
  */
 export async function startTestEngine(
   folder: string,
   settings: object,
+  extra: Record<string, string> = {},
 ): Promise<TestEngine> {
   const engine = engineFor(process.platform, process.arch);
   const problem = placeEngine(engine, process.cwd());
@@ -97,7 +99,8 @@ export async function startTestEngine(
       String(TIME_LIMIT_SECONDS),
     ],
     {
-      env: { ...inherited, ...environment },
+      // `extra` is for this engine alone: a provider's key, for example.
+      env: { ...inherited, ...environment, ...extra },
       stdio: ["pipe", "pipe", "ignore"],
     },
   );

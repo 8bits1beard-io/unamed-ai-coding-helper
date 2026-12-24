@@ -20,6 +20,9 @@ export const STAND_IN_MARKER = "stand-in-model-for-tests-only";
 /** The name the engine knows the stand-in by. */
 export const STAND_IN_PROVIDER = "standin";
 
+/** The environment variable a test gives the stand-in provider's key in. */
+export const KEY_VARIABLE = "AGENTS_APP_TEST_KEY_STANDIN";
+
 /**
  * The two models. Each has its own reply, sent in these pieces, its own
  * token counts, and its own price in dollars for a million tokens.
@@ -45,6 +48,8 @@ export type StandIn = {
   url: string;
   /** Every chat request received so far, in order. */
   requests: { model: string; body: string }[];
+  /** How many requests were refused for not carrying the key. */
+  refused: number;
   /** Stops it and frees its port. */
   stop(): Promise<void>;
 };
@@ -68,6 +73,11 @@ export type StandInOptions = {
   callTool?: { name: string; input: object };
   /** The port to listen on. Left out, a free one is found. */
   port?: number;
+  /**
+   * Ask for this key, as a real provider does: a chat request that does
+   * not carry it is refused. Left out, no key is asked for.
+   */
+  key?: string;
 };
 
 /**
@@ -95,6 +105,7 @@ const pause = () =>
 /** Starts the stand-in on this machine's own address and a free port. */
 export function startStandIn(options: StandInOptions = {}): Promise<StandIn> {
   const requests: StandIn["requests"] = [];
+  let refused = 0;
 
   const server = createServer((request, response) => {
     let body = "";
@@ -115,6 +126,21 @@ export function startStandIn(options: StandInOptions = {}): Promise<StandIn> {
         response.end(
           JSON.stringify({
             error: { message: `${STAND_IN_MARKER}: no such model or route` },
+          }),
+        );
+        return;
+      }
+      if (
+        options.key !== undefined &&
+        request.headers.authorization !== `Bearer ${options.key}`
+      ) {
+        refused += 1;
+        response.writeHead(401, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            error: {
+              message: `${STAND_IN_MARKER}: the key is missing or wrong`,
+            },
           }),
         );
         return;
@@ -222,6 +248,9 @@ export function startStandIn(options: StandInOptions = {}): Promise<StandIn> {
       resolve({
         url: `http://127.0.0.1:${port}/v1`,
         requests,
+        get refused() {
+          return refused;
+        },
         stop: () =>
           new Promise((done) => {
             server.close(() => done());
@@ -288,6 +317,7 @@ export const STAND_IN_AGENTS = [
 export function engineSettingsFor(
   url: string,
   agents: readonly AppAgent[] = [],
+  { keyFrom }: { keyFrom?: string } = {},
 ) {
   const model = (name: StandInModel, label: string) => ({
     name: label,
@@ -301,8 +331,13 @@ export function engineSettingsFor(
       [STAND_IN_PROVIDER]: {
         npm: "@ai-sdk/openai-compatible",
         name: "Stand-in",
-        // The stand-in checks no key. The engine wants one to be present.
-        options: { baseURL: url, apiKey: "not-a-key" },
+        // Either the key comes from the engine's own environment, by the
+        // name of a variable, as the app gives it (feature F-PROV-1). Or
+        // the stand-in checks no key, and the engine still wants one to
+        // be present.
+        ...(keyFrom === undefined
+          ? { options: { baseURL: url, apiKey: "not-a-key" } }
+          : { env: [keyFrom], options: { baseURL: url } }),
         models: {
           alpha: model("alpha", "Alpha"),
           beta: model("beta", "Beta"),
