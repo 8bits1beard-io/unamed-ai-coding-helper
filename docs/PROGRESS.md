@@ -35,7 +35,7 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 - **Guard findings that branch protection or the sandbox already cover** (Joshua, 2026-12-22, D36): answer the finding with that reason, list it under "Needs Joshua's review", and save the fix as a file in `docs/pending/`. Do not ask Joshua to apply each one as it comes.
 - **Waiting for Joshua's next batch of protected-file changes:** `docs/pending/build-plan.md`, a note on what the build plan should lose from stage 0.2 (D38). No saved guard fix is waiting; the one of 2026-12-22 was applied on 2026-12-23.
 - **Order after Joshua changes a protected file** (his instruction of 2026-12-22; it applies every time): the sandbox refuses writes to the nine protected files, and that includes git writing them during a checkout. So after such a pull request merges, do not run `git checkout main` while the local `main` is behind. First run `git fetch origin main:main`, which moves the local `main` without touching any file, and only then switch to it.
-- If GitHub cancels a job because no machine picked it up, that is a fault at GitHub, not a failing check (Joshua, 2026-12-21). Run the job again, up to three times, and note each time in the log below. If it still has not run after three tries, stop and tell Joshua. Since 2026-12-24 this no longer holds for "Installer for macOS": see standing rule 6. Both workflows now run their macOS jobs on `macos-15` (D65).
+- If GitHub cancels a job because no machine picked it up, that is a fault at GitHub, not a failing check (Joshua, 2026-12-21). Run the job again, up to three times, and note each time in the log below. If it still has not run after three tries, stop and tell Joshua. Since 2026-12-24 this no longer holds for "Installer for macOS": see standing rule 6. `macos-15` was tried on 2026-12-24 and was worse; both workflows are on `macos-26` (D65).
 - UI tests: `npm run test:ui`, in the GitHub runs only (D36). It opens the app's window, which the sandbox does not allow. It is not part of `npm run check`.
 - Branch protection is on for `main` (see below). A pull request merges only when "Checks on macOS", "Checks on Windows" and "Secret scan" all pass on its final commit and its branch is up to date with `main`.
 - Before every commit: `npm run check`. It runs format, lint, typecheck, the header check, the license check and test for the interface and the Rust backend.
@@ -53,6 +53,8 @@ Nothing blocks the work.
 
 Hand checks, for when you have a moment (they hold up nothing):
 
+- ChatGPT plan (D69): in a build with T0.4-06, press "Sign in with ChatGPT", finish in your browser, list OpenAI's models, give one to an agent and send a message. Nobody else can try this.
+
 - Local models with the real programs: with Ollama or LM Studio running on your Mac, start the app and see that its models are listed under "Local models". The automated tests use stand-ins that answer as the two programs are documented to.
 - The keychain on your own Mac: run `npm run test:keychain` in your own terminal. It saves, reads and removes six test entries in your login keychain and leaves nothing behind. The agent cannot run it: the sandbox does not let it write to your keychain.
 - The system's folder window: add a project and see that the window opens and the folder you pick is the one shown. No test can show this; the tests are given folders in place of the window (D53).
@@ -62,11 +64,14 @@ Hand checks, for when you have a moment (they hold up nothing):
 
 One line for each decision the agent made without waiting (standing rule 2). The detail is in `docs/DECISIONS.md`.
 
+- D69: the ChatGPT sign-in is the engine's own and stays in the engine's data in the app's folder, not in the keychain, because moving it would mean the app reading it. The app opens OpenAI's sign-in page in your browser and no other address. Say if you want it otherwise.
+- D68: providers with a key have a plain screen; a key is typed into a password field and is never kept by the screen.
+
 - D64, corrected: the engine's sign-in for ChatGPT does not need the fetched list. It is there with the fetch off; the agent's first look asked too early. The fetch is on as you said, because its condition holds, but it now serves only one thing: a newer list of model names than the one built into engine 2.6.6. If you would sooner have no request at start-up, say so and it goes off again with one line.
 - D68: four providers are built in by name and address (OpenAI, Anthropic, Google Gemini, OpenRouter), all spoken to in the OpenAI-compatible way. **None could be tried with a real key.** Any other is added by its address.
 - D67: how the key relay works. One thing to know: a pass that stands for the key is in the engine's settings file while the app runs. A program of yours that read it could spend from your key through the app until you close it, but could not learn the key. New dependency `ureq` 3.6.0, using the system's own TLS.
 - D66: the app now offers the engine up to three ports, after an engine test failed twice in the full checks because, most likely, another engine took its port first. The same could happen to a user.
-- D65: the macOS jobs now run on `macos-15`. GitHub has two free Apple Silicon images and the other, `macos-26`, was the one that kept finding no machine. Whether `macos-15` is in fact more reliable is not known; the log will show. First result: on pull request 36 both macOS jobs on `macos-15` found no machine either, while the tag's installer on `macos-26` was built in the same hour. GitHub's note says macOS arm64 machines as a whole are short. So no free label is known to be better; say if you want it put back.
+- D65: you asked for the most reliably available Apple Silicon label. `macos-15`, the only other free one, was tried and found no machine three times out of three, while `macos-26` built the tag's installer in the same hour. Both workflows are back on `macos-26`.
 - D59: secrets go to the system's keychain through the `keyring` crate 3.6.3 (MIT or Apache-2.0), a new dependency. The tests that write to the real keychain run on GitHub only, as a new step of the checks job, because the sandbox does not let the agent write to your keychain.
 - D63: a local model can be chosen for an agent. The backend checks every part of a choice itself, and changing a model starts the engine again. Until you choose, each agent keeps the model it has today.
 - D62: the app finds Claude Code by its name in the usual places and never runs it or reads its files. Whether it is signed in is not checked: that needs running it, which is Q3.
@@ -399,4 +404,6 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: The backend for providers with a key (D68): the four well-known providers, endpoints of the user's own in the database, keys in the keychain, each provider's models asked for live, a model chosen for an agent, and seven commands for the screen. 148 backend unit tests, 20 engine tests, 3 key tests pass. The screen and the UI tests are next.
 - 2026-12-24: The Providers screen and its UI test (D68, continued). The stand-in key in the tests was pushed early on the branch `task/T0.4-02-api-keys` to see what the secret scan makes of it: the scan passed.
 - 2026-12-24: Pull request 36, first re-run of "Checks on macOS" on `macos-15`: cancelled again, no machine. That is three jobs out of three on `macos-15` today, while `macos-26` built the installer of the tag in the same hour. The label goes back to `macos-26` (D65, continued).
+- 2026-12-24: Pull request 36: label back to `macos-26` (`2cace01`), which starts a new run.
+- 2026-12-24: T0.4-06, the ChatGPT sign-in (D69). For Joshua to look at: the sign-in stays in the engine's own data in the app's folder and is not moved to the keychain (D69 says why); a full sign-in is a hand check only he can do; the two fixed model names are still what an agent uses until a model is chosen.
 

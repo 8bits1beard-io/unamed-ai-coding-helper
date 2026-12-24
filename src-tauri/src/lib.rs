@@ -16,6 +16,7 @@ pub mod projects;
 pub mod providers;
 pub mod relay;
 pub mod secrets;
+pub mod sign_in;
 pub mod store;
 pub mod turns;
 
@@ -370,6 +371,12 @@ fn settings_now(
 ) -> Result<EngineSettings, String> {
     let agents = engine::app_agents();
     let mut settings = settings_with_choices(base, &models::choices_for(store, &agents))?;
+    // A model of OpenAI's, chosen after signing in with a ChatGPT plan.
+    models::apply_engines_own(
+        &mut settings.agents,
+        &models::keyed_for(store, &agents),
+        sign_in::OPENAI,
+    );
     if let Ok(outbound) = &keyed.outbound {
         let reached = providers::all(store)?;
         outbound.set_routes(
@@ -665,6 +672,260 @@ async fn agent_model_choose_keyed(
     .await
 }
 
+/// Where the running engine is and its password, for the backend's own
+/// requests to it.
+fn engine_access(engine: &SharedEngine) -> Result<(u16, engine::Secret), String> {
+    match engine.lock() {
+        Ok(state) => match &*state {
+            EngineState::Running(engine) => Ok(engine.access()),
+            EngineState::Starting => {
+                Err("The engine is still starting. Try again in a moment.".to_owned())
+            }
+            _ => Err("The engine is not running.".to_owned()),
+        },
+        Err(_) => Err("The app lost track of the engine.".to_owned()),
+    }
+}
+
+/// Does `work` with a way to ask the running engine, away from the
+/// threads that serve the window.
+async fn with_the_engine<T: Send + 'static>(
+    engine: &SharedEngine,
+    work: impl FnOnce(sign_in::Ask<'_>) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let (port, password) = engine_access(engine)?;
+    while_asking_servers(move || {
+        work(&|method, path, body| engine::ask(port, &password, method, path, body))
+    })
+    .await
+}
+
+/// The ChatGPT sign-in that was started and has not ended, if there is
+/// one. Kept here so that the interface never has to name it.
+type SharedSignIn = Arc<Mutex<Option<sign_in::Attempt>>>;
+
+fn sign_in_now(kept: &SharedSignIn) -> Result<Option<sign_in::Attempt>, String> {
+    kept.lock()
+        .map(|kept| kept.clone())
+        .map_err(|_| "The app lost track of the sign-in.".to_owned())
+}
+
+fn keep_sign_in(kept: &SharedSignIn, attempt: Option<sign_in::Attempt>) {
+    if let Ok(mut kept) = kept.lock() {
+        *kept = attempt;
+    }
+}
+
+/// Whether the user is signed in with a ChatGPT plan (feature F-PROV-2).
+/// One word: the app learns nothing else about the sign-in.
+#[tauri::command]
+async fn chatgpt_status(engine: tauri::State<'_, SharedEngine>) -> Result<bool, String> {
+    with_the_engine(&engine, sign_in::signed_in).await
+}
+
+/// What the interface is told of a sign-in that was started.
+#[derive(Debug, Clone, serde::Serialize)]
+struct SignInShown {
+    /// OpenAI's page for the user's browser.
+    address: String,
+    instructions: String,
+}
+
+/// Starts the engine's own sign-in with a ChatGPT plan. One that was
+/// already open is dropped first.
+#[tauri::command]
+async fn chatgpt_sign_in(
+    engine: tauri::State<'_, SharedEngine>,
+    kept: tauri::State<'_, SharedSignIn>,
+) -> Result<SignInShown, String> {
+    let earlier = sign_in_now(&kept)?;
+    let kept = Arc::clone(&kept);
+    with_the_engine(&engine, move |ask| {
+        if let Some(earlier) = earlier {
+            sign_in::cancel(ask, &earlier.id)?;
+        }
+        keep_sign_in(&kept, None);
+        let attempt = sign_in::start(ask)?;
+        let shown = SignInShown {
+            address: attempt.address.clone(),
+            instructions: attempt.instructions.clone(),
+        };
+        keep_sign_in(&kept, Some(attempt));
+        Ok(shown)
+    })
+    .await
+}
+
+/// How the sign-in stands, for the interface.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+struct SignInProgress {
+    /// "none", "pending", "complete" or "ended".
+    state: &'static str,
+    /// Why it ended without a sign-in.
+    reason: Option<String>,
+}
+
+fn progress_of(state: Option<sign_in::State>) -> SignInProgress {
+    let (state, reason) = match state {
+        None => ("none", None),
+        Some(sign_in::State::Pending) => ("pending", None),
+        Some(sign_in::State::Complete) => ("complete", None),
+        Some(sign_in::State::Ended(reason)) => ("ended", Some(reason)),
+    };
+    SignInProgress { state, reason }
+}
+
+/// Asks the engine how the sign-in stands. Once it has ended, either way,
+/// the app forgets it.
+#[tauri::command]
+async fn chatgpt_sign_in_state(
+    engine: tauri::State<'_, SharedEngine>,
+    kept: tauri::State<'_, SharedSignIn>,
+) -> Result<SignInProgress, String> {
+    let Some(attempt) = sign_in_now(&kept)? else {
+        return Ok(progress_of(None));
+    };
+    let kept = Arc::clone(&kept);
+    with_the_engine(&engine, move |ask| {
+        let state = sign_in::state(ask, &attempt.id)?;
+        if state != sign_in::State::Pending {
+            keep_sign_in(&kept, None);
+        }
+        Ok(progress_of(Some(state)))
+    })
+    .await
+}
+
+/// Drops the sign-in that is open, if one is. The app is then as it was.
+#[tauri::command]
+async fn chatgpt_sign_in_cancel(
+    engine: tauri::State<'_, SharedEngine>,
+    kept: tauri::State<'_, SharedSignIn>,
+) -> Result<(), String> {
+    let Some(attempt) = sign_in_now(&kept)? else {
+        return Ok(());
+    };
+    keep_sign_in(&kept, None);
+    with_the_engine(&engine, move |ask| sign_in::cancel(ask, &attempt.id)).await
+}
+
+/// Opens an address in the user's own browser. Only one of OpenAI's
+/// sign-in pages is ever opened, and the address is handed to the system
+/// as one piece, never through a shell.
+fn open_in_browser(address: &str) -> Result<(), String> {
+    if !sign_in::is_a_sign_in_page(address) {
+        return Err("The app opens only OpenAI's sign-in page.".to_owned());
+    }
+    let mut command = if cfg!(target_os = "macos") {
+        let mut command = std::process::Command::new("/usr/bin/open");
+        command.arg(address);
+        command
+    } else if cfg!(windows) {
+        let mut command = std::process::Command::new("rundll32");
+        command.args(["url.dll,FileProtocolHandler", address]);
+        command
+    } else {
+        return Err("Copy the address into your browser.".to_owned());
+    };
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| {
+            format!("The browser could not be opened: {error}. Copy the address into it.")
+        })
+}
+
+/// Opens the page of the sign-in that is open in the user's browser. The
+/// interface names no address: the one the engine gave is used.
+#[tauri::command]
+fn chatgpt_open_browser(kept: tauri::State<'_, SharedSignIn>) -> Result<(), String> {
+    match sign_in_now(&kept)? {
+        Some(attempt) => open_in_browser(&attempt.address),
+        None => Err("There is no sign-in open. Start it again.".to_owned()),
+    }
+}
+
+/// The OpenAI models the engine lists now. None until the user is signed
+/// in.
+#[tauri::command]
+async fn chatgpt_models(engine: tauri::State<'_, SharedEngine>) -> Result<Vec<String>, String> {
+    with_the_engine(&engine, sign_in::models).await
+}
+
+/// Gives an agent one of OpenAI's models and starts the engine again
+/// with it. The agent must be one of the app's, and the engine must list
+/// that model now, which it does only while the user is signed in.
+#[tauri::command]
+async fn agent_model_choose_chatgpt(
+    agent: String,
+    model: String,
+    store: tauri::State<'_, SharedStore>,
+    engine: tauri::State<'_, SharedEngine>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    if !engine::app_agents().iter().any(|known| known.name == agent) {
+        return Err("There is no such agent.".to_owned());
+    }
+    let (store, restarting, keyed) = (
+        Arc::clone(&store),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
+    );
+    with_the_engine(&engine, move |ask| {
+        if !sign_in::models(ask)?.contains(&model) {
+            return Err(
+                "OpenAI does not list that model for you now. Look again and choose one it lists."
+                    .to_owned(),
+            );
+        }
+        let settings = with_store(&store, |store| {
+            store.choose_keyed(&agent, sign_in::OPENAI, &model)?;
+            Ok(settings_now(&restarting.base.0, store, &keyed))
+        })?;
+        restarting.with(settings)
+    })
+    .await
+}
+
+/// Signs out of the ChatGPT plan: the engine forgets the sign-in. An
+/// agent that used one of OpenAI's models goes back to its own, and the
+/// engine is then started again.
+#[tauri::command]
+async fn chatgpt_sign_out(
+    store: tauri::State<'_, SharedStore>,
+    engine: tauri::State<'_, SharedEngine>,
+    restarting: tauri::State<'_, SharedRestarting>,
+    keyed: tauri::State<'_, SharedKeyed>,
+) -> Result<(), String> {
+    let (store, restarting, keyed) = (
+        Arc::clone(&store),
+        Arc::clone(&restarting),
+        Arc::clone(&keyed),
+    );
+    with_the_engine(&engine, move |ask| {
+        sign_in::sign_out(ask)?;
+        let settings = with_store(&store, |store| {
+            let mut was_used = false;
+            for choice in models::keyed_for(store, &engine::app_agents()) {
+                if choice.provider == sign_in::OPENAI {
+                    store.forget_model(&choice.agent)?;
+                    was_used = true;
+                }
+            }
+            Ok(was_used.then(|| settings_now(&restarting.base.0, store, &keyed)))
+        })?;
+        match settings {
+            Some(settings) => restarting.with(settings),
+            None => Ok(()),
+        }
+    })
+    .await
+}
+
 /// Whether Claude Code is on this computer (feature F-PROV-3). The app
 /// looks for the program by name and does nothing else with it.
 #[tauri::command]
@@ -826,6 +1087,7 @@ pub fn run() {
         .manage(Arc::clone(&shared_engine))
         .manage(Arc::clone(&shared_relay))
         .manage(shared_agents)
+        .manage(SharedSignIn::default())
         .invoke_handler(tauri::generate_handler![
             engine_status,
             storage_problem,
@@ -849,6 +1111,14 @@ pub fn run() {
             provider_remove,
             provider_models,
             agent_model_choose_keyed,
+            chatgpt_status,
+            chatgpt_sign_in,
+            chatgpt_sign_in_state,
+            chatgpt_sign_in_cancel,
+            chatgpt_open_browser,
+            chatgpt_models,
+            agent_model_choose_chatgpt,
+            chatgpt_sign_out,
             local_servers,
             local_server_add,
             local_server_remove,
@@ -1154,6 +1424,40 @@ mod tests {
         let gone = settings_now(&base, &store, &keyed).expect("settings");
         assert_eq!(gone.agents, app_agents());
         assert!(gone.local_providers.is_empty());
+    }
+
+    #[test]
+    fn only_openais_sign_in_page_is_ever_opened_in_the_browser() {
+        // None of these reaches the system: each is refused first.
+        for address in [
+            "",
+            "https://example.com/",
+            "http://auth.openai.com/authorize",
+            "file:///Applications/Calculator.app",
+            "https://auth.openai.com/a b",
+            "-a Calculator",
+            "https://auth.openai.com.example.com/",
+        ] {
+            assert_eq!(
+                super::open_in_browser(address),
+                Err("The app opens only OpenAI's sign-in page.".to_owned()),
+                "{address}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_progress_of_a_sign_in_is_one_of_four_words() {
+        use super::{progress_of, sign_in::State};
+        assert_eq!(progress_of(None).state, "none");
+        assert_eq!(progress_of(Some(State::Pending)).state, "pending");
+        assert_eq!(progress_of(Some(State::Complete)).state, "complete");
+        let ended = progress_of(Some(State::Ended("It ran out of time.".to_owned())));
+        assert_eq!(ended.state, "ended");
+        assert_eq!(ended.reason.as_deref(), Some("It ran out of time."));
+        // Nothing else is in what the interface is given.
+        let shown = serde_json::to_value(&ended).expect("JSON");
+        assert_eq!(shown.as_object().expect("an object").len(), 2);
     }
 
     #[test]

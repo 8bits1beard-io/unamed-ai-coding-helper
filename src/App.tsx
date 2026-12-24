@@ -27,6 +27,12 @@ import { inFlight, loadWhenSettled, saverFor } from "./saving";
 
 /** The replies this window is working on, by project. */
 const FLIGHTS = inFlight();
+import {
+  ChatGptPlan,
+  type ChatGptView,
+  createChatGpt,
+  NO_CHATGPT,
+} from "./chatgpt";
 import { type ClaudeCode, ClaudePlan, readClaudeCode } from "./claude-plan";
 import { createServers, LocalModels, type ServersView } from "./local-models";
 import {
@@ -370,6 +376,69 @@ function Keyed({
   );
 }
 
+/** How often an open sign-in is asked about, in milliseconds. */
+const SIGN_IN_CHECK = 2000;
+
+/** Signing in with a ChatGPT plan, and OpenAI's models after that. */
+function ChatGpt({
+  storageReady,
+  engineRuns,
+  starts,
+  onEngineRestart,
+}: {
+  storageReady: boolean;
+  engineRuns: boolean;
+  starts: number;
+  onEngineRestart: () => void;
+}) {
+  const call = useMemo(() => backendCall(), []);
+  const [view, setView] = useState<ChatGptView>(NO_CHATGPT);
+  const chatgpt = useMemo(
+    () =>
+      call === null
+        ? null
+        : createChatGpt(call, setView, {
+            restarted: onEngineRestart,
+            // Starting the engine again would cut a reply short.
+            busy: () => FLIGHTS.any(),
+          }),
+    [call, onEngineRestart],
+  );
+
+  useEffect(() => {
+    if (storageReady && engineRuns) {
+      void chatgpt?.load();
+    }
+  }, [chatgpt, storageReady, engineRuns, starts]);
+
+  // While a sign-in is open, the engine is asked how it stands.
+  const signingIn = view.attempt !== null;
+  useEffect(() => {
+    if (!signingIn || chatgpt === null) {
+      return;
+    }
+    const timer = setInterval(() => void chatgpt.check(), SIGN_IN_CHECK);
+    return () => clearInterval(timer);
+  }, [chatgpt, signingIn]);
+
+  if (chatgpt === null || !storageReady) {
+    return null;
+  }
+  return (
+    <ChatGptPlan
+      view={view}
+      engineRuns={engineRuns}
+      onSignIn={() => void chatgpt.signIn()}
+      onCancel={() => void chatgpt.cancel()}
+      onOpen={() => void chatgpt.open()}
+      onSignOut={() => void chatgpt.signOut()}
+      onListModels={() => void chatgpt.listModels()}
+      onChoose={(agent, model) => void chatgpt.choose(agent, model)}
+      onGiveBack={(agent) => void chatgpt.giveBack(agent)}
+    />
+  );
+}
+
 /** Whether Claude Code is on this computer, and how to get it if not. */
 function Claude() {
   const call = useMemo(() => backendCall(), []);
@@ -447,6 +516,12 @@ export function App() {
       <Claude />
       <Keyed
         storageReady={storage?.state === "ready"}
+        starts={starts}
+        onEngineRestart={engineRestarted}
+      />
+      <ChatGpt
+        storageReady={storage?.state === "ready"}
+        engineRuns={engine?.state === "running"}
         starts={starts}
         onEngineRestart={engineRestarted}
       />

@@ -261,6 +261,20 @@ pub fn apply_keyed(
     written
 }
 
+/// Gives each agent the model chosen for it from a provider the engine
+/// knows by itself, such as OpenAI once the user has signed in. The
+/// engine needs no telling about such a provider, so nothing is returned.
+pub fn apply_engines_own(agents: &mut [AgentSetting], choices: &[KeyedChoice], provider: &str) {
+    for agent in agents.iter_mut() {
+        if let Some(choice) = choices
+            .iter()
+            .find(|choice| choice.agent == agent.name && choice.provider == provider)
+        {
+            agent.model = format!("{provider}/{}", choice.model);
+        }
+    }
+}
+
 /// The engine's name for the provider that is one server: its kind and
 /// its address, in letters, digits and dashes.
 pub fn provider_of(kind: Kind, address: &str) -> String {
@@ -813,5 +827,40 @@ mod tests {
         assert!(text.contains("pass-abc"));
         assert!(text.contains("http://127.0.0.1:4000/key-openai"));
         assert!(!text.contains("\"allow\""));
+    }
+
+    #[test]
+    fn a_choice_from_the_engines_own_provider_names_the_model_and_nothing_more() {
+        let mut agents = vec![
+            AgentSetting {
+                name: "first".to_owned(),
+                model: "own/one".to_owned(),
+            },
+            AgentSetting {
+                name: "second".to_owned(),
+                model: "own/two".to_owned(),
+            },
+        ];
+        let choices = [
+            KeyedChoice {
+                agent: "second".to_owned(),
+                provider: "openai".to_owned(),
+                model: "some-model".to_owned(),
+            },
+            KeyedChoice {
+                agent: "first".to_owned(),
+                provider: "key-openai".to_owned(),
+                model: "another".to_owned(),
+            },
+        ];
+
+        apply_engines_own(&mut agents, &choices, "openai");
+
+        assert_eq!(agents[0].model, "own/one");
+        assert_eq!(agents[1].model, "openai/some-model");
+        // And the keyed sort leaves this one alone.
+        let written = apply_keyed(&mut agents, &choices[..1], &[], "pass-abc");
+        assert!(written.is_empty());
+        assert_eq!(agents[1].model, "openai/some-model");
     }
 }
