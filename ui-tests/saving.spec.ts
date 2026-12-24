@@ -30,37 +30,52 @@ describe("a project's conversation", () => {
       throw new Error("two projects were expected");
     }
 
-    // A message nothing else in the tests sends.
-    const question = `Only for ${one.name}, at ${Date.now()}.`;
-    await openProject(one.id);
-    await sendMessage(question);
-    expect(await readQuestions()).toContain(`You: ${question}`);
-
     const usage = () =>
       browser.execute(
-        () => document.querySelector('[data-part="usage"]')?.textContent,
+        () =>
+          document.querySelector('[data-part="usage"]')?.textContent ?? null,
       );
+    /** Opens a project and waits until its saved conversation is shown. */
+    const openAndRead = async (id: string) => {
+      await openProject(id);
+      await browser.waitUntil(
+        () =>
+          browser.execute(
+            (wanted) =>
+              document
+                .querySelector('section[aria-label="Conversation"]')
+                ?.getAttribute("data-project") === wanted &&
+              document.querySelector(
+                'section[aria-label="Conversation"] textarea',
+              ) !== null,
+            id,
+          ),
+        { timeout: 120_000, timeoutMsg: `project ${id} never opened` },
+      );
+    };
+
+    // The other project as it is before anything is sent. Earlier test
+    // files may have left a conversation in it.
+    await openAndRead(two.id);
+    const questionsInTwo = await readQuestions();
+    const usedInTwo = await usage();
+
+    // A message nothing else in the tests sends.
+    const question = `Only for ${one.name}, at ${Date.now()}.`;
+    await openAndRead(one.id);
+    const usedInOneBefore = await usage();
+    await sendMessage(question);
+    expect(await readQuestions()).toContain(`You: ${question}`);
     const usedInOne = await usage();
     expect(usedInOne).toContain("Tokens used in this project:");
+    expect(usedInOne).not.toBe(usedInOneBefore);
 
-    // The other project's conversation does not have it.
-    await openProject(two.id);
-    await browser.waitUntil(
-      () =>
-        browser.execute(
-          (id) =>
-            document
-              .querySelector('section[aria-label="Conversation"]')
-              ?.getAttribute("data-project") === id &&
-            document.querySelector(
-              'section[aria-label="Conversation"] textarea',
-            ) !== null,
-          two.id,
-        ),
-      { timeout: 60_000, timeoutMsg: "the other project never opened" },
-    );
+    // The other project's conversation does not have it, and its usage
+    // is exactly what it was.
+    await openAndRead(two.id);
     expect(await readQuestions()).not.toContain(`You: ${question}`);
-    expect(await usage()).not.toBe(usedInOne);
+    expect(await readQuestions()).toEqual(questionsInTwo);
+    expect(await usage()).toBe(usedInTwo);
 
     // Back in the first project it is read again from the database, with
     // its reply and the same usage.
