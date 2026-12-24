@@ -24,14 +24,14 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 
 ## Where things stand
 
-- Stage: 0.4 Providers and keys is complete as far as it can be without Joshua (its summary is below) and is tagged `v0.4.0` once its last pull request is merged with "Checks on macOS" passed. Stage 0.3 is tagged `v0.3.0`. Stage 0.2 is tagged `v0.2.0`, and **the engine passed the gate**; stage 0.1 is tagged `v0.1.0`.
+- Stage: 0.5 Agents and the main window. Its task list is in `docs/TASKS.md` (D71). Stage 0.4 is complete as far as it can be without Joshua (its summary is below) and is tagged `v0.4.0`. Stage 0.3 is tagged `v0.3.0`. Stage 0.2 is tagged `v0.2.0`, and **the engine passed the gate**; stage 0.1 is tagged `v0.1.0`.
 - Done in stage 0.4: T0.4-00 (the task list, D58), T0.4-01 (the keychain, D59), T0.4-02 (API keys, D60, D67, D68), T0.4-03 (other providers, D68), T0.4-04 (the live model list, D63, D68), T0.4-05 (local models, D61), T0.4-06 (the catalogue and the ChatGPT sign-in, D64, D69), the first half of T0.4-07 (finding Claude Code, D62), T0.4-09 (end of the stage). Carried over, waiting on Joshua and blocking nothing: the second half of T0.4-07 (Q3) and T0.4-08 (a per-token key).
 - Done in stage 0.3: T0.3-00 (the task list, D51), T0.3-01 (the database, D52), T0.3-02 (projects in the database, D53), T0.3-03 (the project sidebar, D54), T0.3-04 (saving as you go, D55), T0.3-05 (pick up where you left off, D56), T0.3-06 (project notes, D57), T0.3-07 (end of the stage).
 - Done in stage 0.2: T0.2-00, T0.2-00a, T0.2-01 (the engine is inside the app, D39), T0.2-02 (the app starts and stops it, D40), T0.2-03 (a wrong engine version is refused, D41), T0.2-04 (the password stays private, D42), T0.2-05 (the stand-in model, D43), T0.2-06 (a prompt and its streamed reply, D44; the engine always starts with an "ask about everything" rule, D45), T0.2-07 (two agents on two models, D46), T0.2-10 (the plain chat screen, D47; Joshua tried it with both real models and both replied, D49), T0.2-08 (the session record, D48), T0.2-11 (the stage summary; the app's version is 0.2.0, D50).
 - **Every trial server must be stopped by the same command that started it, or run on a time limit, so that none is left running** (Joshua, 2026-12-23). The sandbox refuses signals to a process that an earlier command started, and it hides such processes from `pgrep` and `lsof`. For the engine, use `scripts/test-support/test-engine.ts`: its runner stops the engine when the script that started it ends, however it ends, and after five minutes in any case.
 - **The engine fetches its makers' public list of models when the app starts it** (Joshua, 2026-12-24, after the trial in D64). Engines started by tests do not: no test reaches the network. The earlier instruction to keep the fetch off (2026-12-23) is replaced by this.
 - **How the interface calls the backend is settled** (Joshua, 2026-12-23): as recorded in D41, through the door Tauri gives the page, without Tauri's JavaScript library.
-- Next: T0.5-00, the task list for stage 0.5.
+- Next: stage 0.5 Agents and the main window. Its task list is in `docs/TASKS.md` (D71). First: T0.5-01 to T0.5-03, agents in the database, starter roles, custom agents.
 - When waiting for GitHub, watch the run with a plain `gh` command; if a timer is declined, check again every few minutes (Joshua, 2026-12-23).
 - Engine files (found on 2026-12-23): OpenCode 2.6.6 is published two ways. As npm packages, one per system, `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`, MIT, no install script, about 235 MB and 274 MB unpacked, from `registry.npmjs.org`, which the sandbox already allows. And as files on the GitHub release `v2.6.6` of `anomalyco/opencode`, with SHA-256 checksums, which `github.com` hands on to `release-assets.githubusercontent.com`, an address not on the list. The task list uses the npm packages.
 - State: every task of stage 0.1 is done. The app starts its own engine, shows a plain chat screen with two agents on two models, and can read a session's record.
@@ -70,6 +70,9 @@ Hand checks, for when you have a moment (they hold up nothing):
 ## Decisions for Joshua to review
 
 One line for each decision the agent made without waiting (standing rule 2). The detail is in `docs/DECISIONS.md`.
+
+- D71: the task list for stage 0.5. Two choices to look at: the four stats in the lineup say "not rated yet" until stage 0.8, and a starter agent's "recommended model" is simply the first model the first connected provider lists until the ratings exist.
+- D70, continued: a stage tag goes on the merge commit of the stage's last pull request, whose last commit "Checks on macOS" passed on; the two hold the same files.
 
 - D69: the ChatGPT sign-in stays in the engine's own data. Joshua looked on 2026-12-24: fine as it is. The two fixed model names also stay until a model is chosen.
 - D68: providers with a key have a plain screen; a key is typed into a password field and is never kept by the screen.
@@ -461,4 +464,6 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: Pull request 39 merged (`acc3369`): "Checks on Windows" passed with the new UI tests for providers and for the ChatGPT section; "Checks on macOS" was cancelled for lack of a machine and was not waited for (D70).
 - 2026-12-24: T0.4-09. The stage summary, and the version 0.4.0 in its five places. The tag `v0.4.0` is made after the merge, and only once "Checks on macOS" has passed on this pull request's last commit (D70).
 - 2026-12-24: Codex on pull request 40, one finding, right, fixed in the same pull request because it is the one the tag goes on: taking the chat away during a model change threw away a message that was typed and not yet sent, also when the change was refused. The chat now stays, and only sending waits. Known and left as it was before: when a model change goes through, the engine starts again and the chat is rebuilt, so a message typed and not sent is lost then, as it has been since a model could first be changed. It is listed for stage 0.5, which rebuilds the window (T0.5-06).
+- 2026-12-24: T0.5-00. The task list for stage 0.5 (D71). No code.
+- 2026-12-24: Pull request 40 merged (`1cfcb43`). On its last commit (`2d8ea3a`) "Checks on Windows" and "Checks on macOS" both passed, and Codex reviewed that commit with no findings. The merge commit holds the same files as that commit. Tag `v0.4.0` made on the merge commit and pushed; the installers are built by the tag's run.
 

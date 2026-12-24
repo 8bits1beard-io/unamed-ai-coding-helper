@@ -837,3 +837,14 @@ What follows from it, so that nobody is surprised:
 - **Codex's findings in this stage**: six, two on each of pull requests 37, 38 and 39, all fixed, each in the pull request after. For the tag, the findings on the stage's last pull request are read before tagging and are fixed or listed.
 - **The stage is tagged with two tasks carried over**: the second half of T0.4-07 (waits for Q3) and T0.4-08 (waits for a per-token key). Joshua said of both on 2026-12-24 that they block nothing.
 
+### D71: the task list for stage 0.5, and the choices behind it (2026-12-24)
+
+Written by the agent under the standing rules. The list is in `docs/TASKS.md`.
+
+- **Nine tasks in three pull requests**, as D70 allows: agents in the database, starter roles and custom agents; a model for each agent, the lineup and the one window; handoffs and reviewing changes. Then the end of the stage.
+- **Agents belong to a project and are kept in the app's database.** The spec speaks of "the project's agents" (F-AGT-1) and of a new project starting with four (F-AGT-2). The engine has one set of settings for all folders, so the agents of every project are written into it under names that cannot collide.
+- **No permission is given to any agent in this stage.** F-PERM is stage 0.6, and the build plan puts it "before any feature that lets agents act unattended". Reviewing changes (F-CHAT-2) therefore sits on top of an agent that asks before every write.
+- **The four stats of F-AGT-1 are shown as "not rated yet".** They are F-MOD-1 to F-MOD-5, stage 0.8. The lineup is built now with their places, and the spec's test for F-AGT-1 is complete only in stage 0.8. *For Joshua: the other way would be to move the lineup's stats test to stage 0.8 in the build plan; nothing changes in what is built.*
+- **The "recommended model" of F-AGT-2 is a first pick, not a judgment**, until the ratings exist: the first model the first connected provider lists. A list of good models written into the app would break F-PROV-6 and go stale. *For Joshua: say if the starter agents should stay without a model until he picks.*
+- **Handoffs and diffs start with a trial of the engine**, as the catalogue did in stage 0.4, because what its client offers (`session.compact`, `session.diff`, `session.revert`) is known by name only.
+
