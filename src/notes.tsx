@@ -29,19 +29,58 @@ function words(problem: unknown): string {
 }
 
 /** One project's notes behind the screen. */
-export function createNotes(
-  call: BackendCall,
-  project: number,
-  show: (view: NotesView) => void,
-): {
+export type NotesControl = {
+  /**
+   * Reads the notes, once. Called again it shows them as they are now,
+   * which may be newer than the database while a save is on its way.
+   */
   load(): Promise<void>;
   /** Takes what was typed, shows it, and saves it. */
   change(text: string): void;
   /** Resolves when nothing is left to save. */
   settled(): Promise<void>;
-  /** The notes as they are in the database, after any save on its way. */
+  /**
+   * The notes as they are in the database, after any save on its way.
+   * Rejects when they could not be read: that is not the same as a
+   * project without notes.
+   */
   current(): Promise<string>;
+  /** Shows the notes on another screen from now on, and not on the last. */
+  watch(show: (view: NotesView) => void): void;
+};
+
+/**
+ * The notes of every project that was opened in this window, one control
+ * for each. A project left while its notes are being saved, and opened
+ * again, gets the same control back: what was typed, and the save that is
+ * on its way. A second control would read the database before that save
+ * and show, and later save, an older text.
+ */
+export function notesByProject(call: BackendCall): {
+  open(project: number, show: (view: NotesView) => void): NotesControl;
 } {
+  const opened = new Map<number, NotesControl>();
+  return {
+    open(project, show) {
+      const known = opened.get(project);
+      if (known !== undefined) {
+        known.watch(show);
+        return known;
+      }
+      const made = createNotes(call, project, show);
+      opened.set(project, made);
+      return made;
+    },
+  };
+}
+
+/** The control of one project's notes. */
+export function createNotes(
+  call: BackendCall,
+  project: number,
+  firstShow: (view: NotesView) => void,
+): NotesControl {
+  let show = firstShow;
   let view: NotesView = {
     text: "",
     loaded: false,
@@ -75,6 +114,10 @@ export function createNotes(
   }
 
   function load(): Promise<void> {
+    if (view.loaded) {
+      show(view);
+      return Promise.resolve();
+    }
     loading ??= call("notes_load", { project }).then(
       (text) => {
         saved = String(text);
@@ -110,8 +153,14 @@ export function createNotes(
     settled,
     async current() {
       await load();
+      if (!view.loaded) {
+        throw new Error(view.problem ?? "The notes could not be read.");
+      }
       await settled();
       return saved;
+    },
+    watch(next) {
+      show = next;
     },
   };
 }

@@ -27,7 +27,7 @@ import { inFlight, loadWhenSettled, saverFor } from "./saving";
 
 /** The replies this window is working on, by project. */
 const FLIGHTS = inFlight();
-import { createNotes, Notes, type NotesView } from "./notes";
+import { Notes, notesByProject, type NotesView } from "./notes";
 import { readStorage, type Storage, StorageNotice } from "./storage";
 
 /**
@@ -152,6 +152,9 @@ const NOTES_UNREAD: NotesView = {
   problem: null,
 };
 
+/** The notes of the projects opened in this window (see notes.tsx). */
+let NOTES: ReturnType<typeof notesByProject> | null = null;
+
 /** The open project: its name, its notes and its conversation. */
 function OpenProject({
   project,
@@ -163,7 +166,10 @@ function OpenProject({
   const call = useMemo(() => backendCall(), []);
   const [view, setView] = useState<NotesView>(NOTES_UNREAD);
   const notes = useMemo(
-    () => (call === null ? null : createNotes(call, project.id, setView)),
+    () =>
+      call === null
+        ? null
+        : (NOTES ??= notesByProject(call)).open(project.id, setView),
     [call, project.id],
   );
   const current = useMemo(

@@ -9,7 +9,7 @@
 
 import { renderToString } from "react-dom/server";
 import { expect, test } from "vitest";
-import { createNotes, Notes, type NotesView } from "./notes";
+import { createNotes, Notes, notesByProject, type NotesView } from "./notes";
 
 /** A pretend backend that keeps notes by project, as the real one does. */
 function pretend(start: Record<number, string> = {}) {
@@ -185,4 +185,54 @@ test("notes that cannot be read say so", async () => {
 
   expect(all.at(-1)?.problem).toContain("The database is damaged.");
   expect(all.at(-1)?.loaded).toBe(false);
+});
+
+test("notes that cannot be read are not given as no notes: a new session waits for them", async () => {
+  let broken = true;
+  const call = (command: string) =>
+    broken
+      ? Promise.reject("The database is busy.")
+      : Promise.resolve(command === "notes_load" ? "Goal: ship it." : null);
+  const notes = createNotes(call, 3, () => {});
+
+  await expect(notes.current()).rejects.toThrow("The database is busy.");
+
+  // Once they can be read, they are.
+  broken = false;
+  expect(await notes.current()).toBe("Goal: ship it.");
+});
+
+test("a project opened again while its notes are being saved shows what was typed, not what was saved so far", async () => {
+  const { call, kept, holdSaves } = pretend({ 3: "Old." });
+  const all = notesByProject(call);
+  const first = shown();
+  const notes = all.open(3, first.show);
+  await notes.load();
+
+  // Typed, and still on its way to the database when the project is left.
+  const release = holdSaves();
+  notes.change("New, typed just before leaving.");
+
+  // The project is opened again: the same notes, as they were typed.
+  const second = shown();
+  const again = all.open(3, second.show);
+  expect(again).toBe(notes);
+  await again.load();
+  expect(second.all.at(-1)).toMatchObject({
+    text: "New, typed just before leaving.",
+    loaded: true,
+    state: "saving",
+  });
+  // The screen that was left is told nothing more.
+  const toldBefore = first.all.length;
+
+  release();
+  await again.settled();
+  expect(kept.get(3)).toBe("New, typed just before leaving.");
+  expect(second.all.at(-1)).toMatchObject({ state: "saved" });
+  expect(first.all.length).toBe(toldBefore);
+  expect(await again.current()).toBe("New, typed just before leaving.");
+
+  // Another project has notes of its own.
+  expect(all.open(4, () => {})).not.toBe(notes);
 });
