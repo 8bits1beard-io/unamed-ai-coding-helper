@@ -27,6 +27,7 @@ import { inFlight, loadWhenSettled, saverFor } from "./saving";
 
 /** The replies this window is working on, by project. */
 const FLIGHTS = inFlight();
+import { createServers, LocalModels, type ServersView } from "./local-models";
 import { Notes, notesByProject, type NotesView } from "./notes";
 import { readStorage, type Storage, StorageNotice } from "./storage";
 
@@ -244,6 +245,43 @@ function Workspace({ engineRuns }: { engineRuns: boolean }) {
   );
 }
 
+const NO_SERVERS: ServersView = {
+  servers: [],
+  loaded: false,
+  looking: false,
+  adding: false,
+  problem: null,
+};
+
+/**
+ * The models on the user's own machines. They need neither the engine
+ * nor the database to be looked for, so they appear by themselves.
+ */
+function Local() {
+  const call = useMemo(() => backendCall(), []);
+  const [view, setView] = useState<ServersView>(NO_SERVERS);
+  const servers = useMemo(
+    () => (call === null ? null : createServers(call, setView)),
+    [call],
+  );
+
+  useEffect(() => {
+    void servers?.load();
+  }, [servers]);
+
+  if (servers === null) {
+    return null;
+  }
+  return (
+    <LocalModels
+      view={view}
+      onAdd={(address) => servers.add(address)}
+      onRemove={(id) => void servers.remove(id)}
+      onLook={() => void servers.load()}
+    />
+  );
+}
+
 export function App() {
   const [engine, setEngine] = useState<EngineStatus | null>(null);
   const [storage, setStorage] = useState<Storage | null>(null);
@@ -277,6 +315,8 @@ export function App() {
       {storage?.state === "ready" ? (
         <Workspace engineRuns={engine?.state === "running"} />
       ) : null}
+      {/* Last on the page, after everything the earlier stages put there. */}
+      <Local />
     </main>
   );
 }

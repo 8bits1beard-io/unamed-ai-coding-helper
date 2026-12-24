@@ -671,3 +671,17 @@ Made by the agent under Joshua's standing rules and listed for his review. The t
   2. **The engine's environment.** Works today and is tested. Leaves the key open to any command an agent is allowed to run and to other programs of the same user. Against D42.
   3. **The engine's own store.** A file in the engine's data folder (D38). The spec's test for F-PROV-1 fails as written, so it would need an exception from Joshua like the one for the sign-in file.
 - **Until he answers,** T0.4-02 (API keys) and T0.4-03 (other endpoints, which have a key) wait, and so does the part of T0.4-04 that needs a key. What T0.4-01 built, the keychain, is right for all three ways. The work goes on with what needs no key: local models (T0.4-05) and finding Claude Code (the first half of T0.4-07).
+
+## D61. Local models: what the app asks, and of whom (2026-12-24, task T0.4-05)
+
+Made by the agent under Joshua's standing rules and listed for his review. Done before T0.4-02 to T0.4-04 because it needs no key (D60).
+
+- **What the app asks.** One request of each server: its list of models. Ollama is asked at `/api/tags`, LM Studio at `/v1/models`. Nothing of the user's is sent, and no key or cookie.
+- **Whom it asks without being told.** This machine only, at the two usual ports: 11434 for Ollama and 1234 for LM Studio. That is the spec's "without any settings". Any other machine is asked only at an address the user typed.
+- **An address the user types** is a machine and a port, with `http://` or without. A path, a query, a name or a password in it, and `https`, are refused: the two programs serve plain HTTP, and the backend has no way to make HTTPS requests (which is also part of the choice in D60). It is kept only if Ollama or LM Studio answers there, and the app finds out which by asking; the user does not have to say. Kept addresses are in the database (layout step 5, a table `servers`), not in the engine's settings.
+- **Not running is not a problem.** Nothing listening at a usual address on this machine means the program is not running, and the screen says that plainly. Something that answers but is neither program is reported as a problem beside that server, and the others still list.
+- **Limits.** Three seconds for each step, one megabyte for an answer, 500 models from one server, 200 bytes for a name. Servers are asked at the same time.
+- **No new dependency.** The request is written by hand over a plain connection, as the engine's are (`engine.rs`).
+- **The backend does the asking**, not the interface, so the interface still cannot reach any address by itself.
+- **What this task does not do.** A listed model cannot be chosen for an agent yet. Telling the engine about a local server and choosing a model from the live list is T0.4-04, and its local half does not wait for D60.
+- **Tests.** Backend: servers inside the tests that answer as each program does, as something else, or not at all; the address rules; saving, restart and removal. Screen: a pretend backend. The real app, in the GitHub runs: a stand-in for Ollama at Ollama's real port on the runner, a stand-in for LM Studio at another port playing the server on the network, nothing at LM Studio's port; and after two restarts the added server is still listed. If a runner ever has something at port 11434 the UI tests fail at once and say so.

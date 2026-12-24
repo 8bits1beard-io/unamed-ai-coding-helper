@@ -85,7 +85,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - With neither running, the screen says so plainly and nothing fails.
   - The app asks only this machine unless the user entered an address.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: done in its pull request (D61), once its UI tests have passed on GitHub. Choosing a listed model for an agent is T0.4-04.
 
 ### T0.4-06 ChatGPT plan sign-in
 

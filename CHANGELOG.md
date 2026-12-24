@@ -8,6 +8,7 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 
 - T0.4-00: wrote the task list for stage 0.4. No code.
 - T0.4-01: the keychain. The backend can save, find and remove a secret in the operating system's own keychain: the macOS Keychain or the Windows Credential Manager. A secret is held in a form that cannot be printed, logged or sent to the interface. Nothing uses it yet; API keys are the next task.
+- T0.4-05: local models. The app looks for Ollama and LM Studio on this computer by itself and lists the models each holds. The address of a server on your network can be added; it is saved and its models are listed too. A listed model cannot be chosen for an agent yet.
 
 ## v0.3.0 (stage 0.3 Projects and storage, 2026-12-24)
 

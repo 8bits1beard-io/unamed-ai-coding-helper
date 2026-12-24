@@ -9,6 +9,9 @@
 
 import {
   ASKED_BEFORE_THE_RESTART,
+  localModelsReady,
+  MODELS_ON_THE_NETWORK,
+  SERVER_ON_THE_NETWORK_PORT,
   NOTES_WRITTEN,
   notesSettled,
   readChosenAgent,
@@ -60,5 +63,21 @@ describe("after the app is started again", () => {
     expect(after?.notes).toEqual([]);
     expect(after?.done).toBe(true);
     expect(after?.reply).not.toBe("");
+  });
+
+  it("still lists the model server that was added, with its models", async () => {
+    // Added in local.spec.ts, before the app was started again twice.
+    const shown = await localModelsReady();
+
+    const added = shown.servers.find((server) => server.removable);
+    expect(added).toEqual({
+      kind: "lmstudio",
+      address: `http://127.0.0.1:${SERVER_ON_THE_NETWORK_PORT}`,
+      running: true,
+      removable: true,
+      models: MODELS_ON_THE_NETWORK,
+      state: "",
+    });
+    expect(shown.servers).toHaveLength(3);
   });
 });

@@ -256,3 +256,69 @@ export async function notesSettled(): Promise<void> {
     { timeout: 30_000, timeoutMsg: "the notes were never read or saved" },
   );
 }
+
+/** What the stand-in for Ollama on this machine holds (see wdio.conf.ts). */
+export const MODELS_ON_THIS_MACHINE = [
+  "stand-in-llama:latest",
+  "stand-in-coder:7b",
+];
+
+/** The stand-in that plays a server on the user's network, and its models. */
+export const SERVER_ON_THE_NETWORK_PORT = 47632;
+export const MODELS_ON_THE_NETWORK = ["maker/stand-in-remote"];
+
+/** A model server as the local models section shows it. */
+export type ShownServer = {
+  kind: string;
+  address: string;
+  running: boolean;
+  removable: boolean;
+  models: string[];
+  state: string;
+};
+
+/** What the local models section shows now. */
+export function readLocalModels(): Promise<{
+  loaded: boolean;
+  servers: ShownServer[];
+  alerts: string[];
+  typed: string;
+}> {
+  return browser.execute(() => {
+    const section = document.querySelector(
+      'section[aria-label="Local models"]',
+    );
+    const list = section?.querySelector('ul[data-part="servers"]');
+    return {
+      loaded: list !== null && list !== undefined,
+      servers: [...(list?.querySelectorAll(":scope > li") ?? [])].map(
+        (item) => ({
+          kind: item.getAttribute("data-kind") ?? "",
+          address: item.getAttribute("data-address") ?? "",
+          running: item.getAttribute("data-running") === "true",
+          removable: item.querySelector("button") !== null,
+          models: [...item.querySelectorAll('ul[data-part="models"] > li')].map(
+            (model) => model.textContent ?? "",
+          ),
+          state:
+            item.querySelector('[data-part="server-state"]')?.textContent ?? "",
+        }),
+      ),
+      alerts: [...(section?.querySelectorAll('[role="alert"]') ?? [])].map(
+        (alert) => alert.textContent ?? "",
+      ),
+      typed:
+        section?.querySelector<HTMLInputElement>('[data-part="server-address"]')
+          ?.value ?? "",
+    };
+  });
+}
+
+/** Waits until the local models section has asked the servers. */
+export async function localModelsReady() {
+  await browser.waitUntil(async () => (await readLocalModels()).loaded, {
+    timeout: 60_000,
+    timeoutMsg: "the local models never appeared",
+  });
+  return readLocalModels();
+}
