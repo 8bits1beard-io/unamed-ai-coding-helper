@@ -115,6 +115,10 @@ pub struct EngineSettings {
 /// A model server on the user's own machines, as the engine is told of
 /// it: an OpenAI-compatible provider with the models that are in use,
 /// each by its name and nothing more. It takes no key.
+///
+/// A provider that does take a key is told of the same way, with the
+/// app's own listener as its address and the listener's pass in place of
+/// a key (see outbound.rs). The user's key is never written here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalProvider {
     /// The engine's name for the provider.
@@ -125,6 +129,9 @@ pub struct LocalProvider {
     pub base: String,
     /// The models in use, by the names the server gave them.
     pub models: Vec<String>,
+    /// For a provider that takes a key: the pass of the app's own
+    /// listener. None for a server on the user's machines.
+    pub pass: Option<String>,
 }
 
 /// An agent the app writes into the engine's settings.
@@ -350,6 +357,7 @@ pub fn engine_settings_with(
             && !server.id.contains('/')
             && server.base.starts_with("http://")
             && !server.base.chars().any(|c| c.is_control() || c == '"')
+            && server.pass.as_deref().is_none_or(is_plain)
             && server
                 .models
                 .iter()
@@ -369,7 +377,11 @@ pub fn engine_settings_with(
             "npm": "@ai-sdk/openai-compatible",
             "name": server.name,
             // A local server asks for no key. The engine wants one present.
-            "options": { "baseURL": server.base, "apiKey": "none" },
+            // For a provider with a key this is the listener's pass.
+            "options": {
+                "baseURL": server.base,
+                "apiKey": server.pass.as_deref().unwrap_or("none"),
+            },
             "models": models,
         });
     }

@@ -172,6 +172,7 @@ pub fn apply(agents: &mut [AgentSetting], choices: &[Choice]) -> Vec<LocalProvid
                 name: format!("{} at {}", choice.kind.name(), choice.address),
                 base: format!("{}/v1", choice.address),
                 models: vec![choice.model.clone()],
+                pass: None,
             }),
         }
     }
@@ -407,6 +408,7 @@ mod tests {
                 name: "Ollama at http://127.0.0.1:11434".to_owned(),
                 base: "http://127.0.0.1:11434/v1".to_owned(),
                 models: vec!["llama4:latest".to_owned()],
+                pass: None,
             }]
         );
     }
