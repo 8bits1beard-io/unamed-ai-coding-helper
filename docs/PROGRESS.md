@@ -16,13 +16,14 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 
 ## Where things stand
 
-- Stage: 0.3 Projects and storage. Its task list is in `docs/TASKS.md`, written by the agent under the standing rules; the choices behind it are D51. Stage 0.2 is complete and tagged `v0.2.0`, and **the engine passed the gate**; stage 0.1 is tagged `v0.1.0`. Both summaries are below.
+- Stage: 0.4 Providers and keys. Its task list is in `docs/TASKS.md`, written by the agent under the standing rules; the choices behind it are D58. Stage 0.3 is complete (its summary is below; for its tag `v0.3.0` see "Waiting on Joshua" and the log). Stage 0.2 is complete and tagged `v0.2.0`, and **the engine passed the gate**; stage 0.1 is tagged `v0.1.0`.
+- Done in stage 0.4: T0.4-00 (the task list, D58).
 - Done in stage 0.3: T0.3-00 (the task list, D51), T0.3-01 (the database, D52), T0.3-02 (projects in the database, D53), T0.3-03 (the project sidebar, D54), T0.3-04 (saving as you go, D55), T0.3-05 (pick up where you left off, D56), T0.3-06 (project notes, D57), T0.3-07 (end of the stage).
 - Done in stage 0.2: T0.2-00, T0.2-00a, T0.2-01 (the engine is inside the app, D39), T0.2-02 (the app starts and stops it, D40), T0.2-03 (a wrong engine version is refused, D41), T0.2-04 (the password stays private, D42), T0.2-05 (the stand-in model, D43), T0.2-06 (a prompt and its streamed reply, D44; the engine always starts with an "ask about everything" rule, D45), T0.2-07 (two agents on two models, D46), T0.2-10 (the plain chat screen, D47; Joshua tried it with both real models and both replied, D49), T0.2-08 (the session record, D48), T0.2-11 (the stage summary; the app's version is 0.2.0, D50).
 - **Every trial server must be stopped by the same command that started it, or run on a time limit, so that none is left running** (Joshua, 2026-12-23). The sandbox refuses signals to a process that an earlier command started, and it hides such processes from `pgrep` and `lsof`. For the engine, use `scripts/test-support/test-engine.ts`: its runner stops the engine when the script that started it ends, however it ends, and after five minutes in any case.
 - **The engine's model list fetch stays off** (Joshua, 2026-12-23). Revisit it in stage 0.4, where the spec needs a live list from each connected provider. Do not switch it on before then.
 - **How the interface calls the backend is settled** (Joshua, 2026-12-23): as recorded in D41, through the door Tauri gives the page, without Tauri's JavaScript library.
-- Next: the tag `v0.3.0` once T0.3-07 is merged, then T0.4-00, the task list of stage 0.4 (Providers and keys), under the standing rules above. T0.2-09 has moved to stage 0.4 and the stage tag does not wait for it.
+- Next: T0.4-01, the keychain, and on through stage 0.4, under the standing rules above. The tag `v0.3.0` is pushed as soon as T0.3-07 is merged. T0.4-07 (the Claude plan) and T0.4-08 (real dollar figures) need Joshua and are last.
 - When waiting for GitHub, watch the run with a plain `gh` command; if a timer is declined, check again every few minutes (Joshua, 2026-12-23).
 - Engine files (found on 2026-12-23): OpenCode 2.6.6 is published two ways. As npm packages, one per system, `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`, MIT, no install script, about 235 MB and 274 MB unpacked, from `registry.npmjs.org`, which the sandbox already allows. And as files on the GitHub release `v2.6.6` of `anomalyco/opencode`, with SHA-256 checksums, which `github.com` hands on to `release-assets.githubusercontent.com`, an address not on the list. The task list uses the npm packages.
 - State: every task of stage 0.1 is done. The app starts its own engine, shows a plain chat screen with two agents on two models, and can read a session's record.
@@ -47,6 +48,7 @@ Nothing blocks the work.
 - **The tag `v0.2.0` has no macOS installer.** GitHub cancelled that job four times for lack of a macOS runner: the first run and all three re-runs the rule allows (run 51504779952). The agent has not run it a fifth time. The Windows installer of the tag was built. What you can do, whenever you like: open that run on GitHub and press "Re-run failed jobs" at a quieter hour. Until then, the macOS installer from pull request 27's "Installers" run is built from the same files as the tag and says 0.2.0. Nothing later depends on this, so the work goes on.
 
 - **Pull request 35 (T0.3-07, the end of stage 0.3) could not get a macOS runner.** "Checks on macOS" was cancelled four times for lack of a runner: the first run and all three re-runs the rule allows (run 51554245857, 2026-12-24). The agent has not re-run it a fourth time. Everything else on that commit passed, and Codex had no findings. The commit that records this starts a run of its own, as every commit does; if that one gets a runner and passes, the pull request is merged and tagged in the normal way, and this entry says so in the log. If it does not, the merge and the tag `v0.3.0` wait: open the pull request on GitHub and press "Re-run failed jobs" at a quieter hour. Work on stage 0.4 goes on meanwhile, on branches that start from this one.
+- **A per-token API key, for T0.4-08** (spec question Q4, moved from stage 0.2 by D38). It costs money, so it is yours to decide. Needed only for the one hand-run check of real dollar figures; the stage tag does not wait for it.
 - **Spec question Q3, before F-PROV-3 is built** (build plan section 9, "Before stage 0.4"): do Anthropic's current terms allow driving a user's own installed Claude Code from a third-party app? Only you can answer it. Stage 0.4 is laid out so that every other provider feature is built first, and the Claude plan task waits for your answer.
 
 Hand checks, for when you have a moment (they hold up nothing):
@@ -58,6 +60,7 @@ Hand checks, for when you have a moment (they hold up nothing):
 
 One line for each decision the agent made without waiting (standing rule 2). The detail is in `docs/DECISIONS.md`.
 
+- D58: stage 0.4's layout. A key is to reach the engine through its process environment, never a file; the two tasks that need Joshua are last.
 - D57: project notes can hold at most 16 KiB; the spec says "short" and names no figure.
 - D57: the backend passes on one more part of the engine's interface, adding text to a session, which is how notes are given.
 - D57: if the notes cannot be given to a new session, the message is not sent.
@@ -357,4 +360,5 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: Pull request 34 (T0.3-06) merged as `7c34c25`, on its third commit `c501165`: all six jobs passed with no re-run and Codex had no findings.
 - 2026-12-24: T0.3-07. The stage summary, and the version 0.3.0 in its five places (D50). The tag `v0.3.0` is pushed after this task's pull request is merged, on the merge.
 - 2026-12-24: Pull request 35 (T0.3-07), commit `480e997`. Codex had no findings. Windows checks, both installers and the secret scan passed. "Checks on macOS" was cancelled at 15 minutes for lack of a runner on the first run and on all three re-runs (annotation read each time). No fourth re-run was made; recorded under "Waiting on Joshua". The work goes on under standing rule 3.
+- 2026-12-24: T0.4-00, the task list for stage 0.4, written while pull request 35 waited for a macOS runner, on a branch that starts from that pull request's branch. Read for it: the spec's section 5.3, the build plan's stage 0.4, D38 and T0.2-09, and the list of paths in the engine's client library that concern keys, providers, sign-in and models. No engine was started and nothing was fetched except the keychain crate's entry in the crates.io index.
 

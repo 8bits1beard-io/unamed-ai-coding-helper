@@ -33,6 +33,8 @@ jobs:
         # Exact images, not "latest" (decision D21).
         include:
           - name: Checks on macOS
+            # Apple Silicon. macos-15 was tried on 2026-12-24 and found a
+            # machine less often than this one (decision D65).
             image: macos-26
           - name: Checks on Windows
             image: windows-2025

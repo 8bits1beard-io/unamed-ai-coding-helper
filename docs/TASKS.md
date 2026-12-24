@@ -4,7 +4,126 @@ Author: Joshua Walderbach
 
 The ordered task list for the current stage. Each task follows the cycle in section 4 of `docs/BUILD_PLAN.md`. A task is done only when every check listed under it passes.
 
-Status: stage 0.3 is the current stage. The agent wrote its list on 2026-12-23 under Joshua's standing rules (top of `docs/PROGRESS.md`) and works through it without waiting. Stage 0.2 is complete and tagged `v0.2.0`. Joshua approved the stage 0.2 list on 2026-12-23 with one change: the real dollar check moves to stage 0.4 (decision D38). Stage 0.1, further down, is complete and was approved by Joshua on 2026-12-20.
+Status: stage 0.4 is the current stage. The agent wrote its list on 2026-12-24 under Joshua's standing rules (top of `docs/PROGRESS.md`) and works through it without waiting. Stages 0.1 to 0.3 are complete; their lists stay below as the record.
+
+## Stage 0.4 Providers and keys
+
+Covers F-PROV-1 to F-PROV-6 (build plan section 7, stage 0.4): keychain storage, key entry, ChatGPT sign-in, Claude Code detection, local model detection, custom endpoints, and the live model list. It also takes in the real dollar check that Joshua moved here from stage 0.2 (D38). The agent wrote this list on 2026-12-24 under Joshua's standing rules and works through it without waiting; he reads it when he likes.
+
+Two tasks need Joshua and are placed last, so that nothing else waits for them: the Claude plan (spec question Q3) and the real dollar check (spec question Q4, which needs a per-token key he does not have). Everything before them is built and tested with stand-ins, as in stages 0.2 and 0.3.
+
+Working choices for this stage, each to be confirmed by its task and recorded in `docs/DECISIONS.md`:
+
+- **Where a secret lives.** In the operating system's keychain, written and read from the Rust side only (D18): the macOS Keychain and the Windows Credential Manager. The interface hands a key to the backend once, when the user pastes it, and never gets it back. It can ask only whether a provider has a key.
+- **How the engine gets a key.** Not through a file. The first thing to try is the engine's own settings, which can name an environment variable for a provider's key: the app reads the key from the keychain when it starts the engine and puts it in that one process's environment, in memory. The engine's own way of keeping a key writes a file in its data folder, which the spec's test for F-PROV-1 forbids. T0.4-02 finds out which of the two the engine allows.
+- **The engine is restarted when a provider changes.** Its settings are written before it starts (D45). Adding a key or an endpoint writes the settings again and starts the engine again. Sessions survive that (D56).
+- **Stand-ins.** The stand-in model already is an OpenAI-compatible endpoint. It gains a model list of its own, the answers Ollama and LM Studio give, and a check of the key it is sent. No real provider and no key is needed for any test in the GitHub runs.
+- **The network.** The app itself reaches only the addresses the user chose: a provider the user connected, a local server on this machine, an address the user typed. The engine's fetch of a model catalogue from its makers stays off (Joshua, 2026-12-23) unless T0.4-04 shows that a provider's own list cannot be had without it; that would be put to Joshua first.
+- **No new look.** One plain "Providers" screen. Stage 0.5 builds the main window.
+- **New dependencies.** One is expected: a keychain crate. Its license is checked before it is added, as always.
+
+### T0.4-00 Task list for stage 0.4
+
+- Serves: build plan section 4 and section 7.
+- Work: this list, through the normal cycle. No code.
+- Checks: the GitHub jobs pass and a Codex review arrives.
+- Status: open
+
+### T0.4-01 The keychain
+
+- Serves: F-PROV-1, "Keys are stored in the operating system's secure keychain, never in a plain file".
+- Work: the backend can save, find and remove a named secret in the operating system's keychain, under the app's own name. Nothing of a secret is logged, shown or returned to the interface.
+- Tests written first:
+  - A secret that was saved is read back by a second opening, and is gone after it is removed.
+  - A secret that is not there is "not there", not an error.
+  - On the GitHub runners of both systems, against the real keychain of each.
+  - No command gives the interface a secret back, and no error message contains one.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.4-02 API keys
+
+- Serves: F-PROV-1.
+- Work: on a plain Providers screen the user picks a provider and pastes a key. The key goes to the keychain, and the engine is given it when it starts, without any file. The screen shows which providers have a key and lets the user remove one.
+- Tests written first:
+  - The spec's test: after saving a key, no file under the app's data folder contains it. Checked after the save, and again after a prompt was answered with that key.
+  - The stand-in, told to refuse a wrong key, answers a prompt after the key is saved and refuses after it is removed.
+  - The key is not in the engine's settings file, in the interface's memory after the save, or in any message the backend returns.
+  - UI test, in the GitHub runs: paste a key for the stand-in provider and get a reply.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.4-03 Other providers
+
+- Serves: F-PROV-5.
+- Work: the user adds an OpenAI-compatible endpoint by a name, an address and a key. It is kept in the database, its key in the keychain, and it can be removed. Only `http` and `https` addresses are taken.
+- Tests written first:
+  - The spec's test: a custom endpoint entered by the user can run a prompt. The stand-in is the endpoint.
+  - The endpoint is still there after a restart, and its key is in no file.
+  - An address that is not `http` or `https`, or has a name and password inside it, is refused.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.4-04 The live model list
+
+- Serves: F-PROV-6.
+- Work: the models offered come from each connected provider at run time. The two agents of the chat screen choose their models from that list, in place of the two fixed ones. A provider that cannot be reached shows why, and the others still list.
+- Tests written first:
+  - The spec's test: the model picker shows exactly what the provider returns. The stand-in's list is changed between two readings and the picker follows.
+  - No model name is written in the app's code or settings outside tests (a source check).
+  - A provider that is down gives an error for itself and does not empty the list of another.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.4-05 Local models
+
+- Serves: F-PROV-4.
+- Work: the app looks for Ollama and LM Studio at their usual addresses on this machine and lists their models with no settings. The user can also enter the address of a server on their network, which is saved.
+- Tests written first:
+  - The spec's test: with Ollama running, its models appear without any settings. A stand-in answers as Ollama does, and one as LM Studio does.
+  - The spec's test: a remote address entered by the user is saved and its models appear.
+  - With neither running, the screen says so plainly and nothing fails.
+  - The app asks only this machine unless the user entered an address.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.4-06 ChatGPT plan sign-in
+
+- Serves: F-PROV-2.
+- Work: a button on the Providers screen starts the engine's own OpenAI sign-in and shows its progress; when it is done, OpenAI models are in the model list. The app never sees the user's password. This task also ends the exception of D38: it decides, and records, where the engine keeps what the sign-in gives it, and whether that can be the keychain.
+- Tests written first:
+  - With a stand-in for the sign-in service: the flow completes and the provider's models appear in the model list (the spec's test).
+  - A sign-in that is cancelled or fails leaves the app as it was and says why.
+  - Nothing the sign-in gives is returned to the interface or written to a log.
+- Checks: the tests pass on both systems. Joshua's own sign-in with his plan is a hand check and holds up nothing (standing rule 4).
+- Status: open
+
+### T0.4-07 Claude plan
+
+- Serves: F-PROV-3.
+- Work: if Claude Code is installed and signed in on the machine, the app can use it for Claude models. If it is not installed, the app explains how to get it. The app never asks for a Claude login itself.
+- Tests written first:
+  - The spec's test: with Claude Code absent, the app shows the "how to get it" step and no login form.
+  - The app has no field for a Claude password or key under this feature (a source check).
+- Waits on Joshua: spec question Q3. Anthropic's current terms must allow driving a user's own installed Claude Code from a third-party app. The part that only detects Claude Code and explains how to get it is built without waiting. The part that uses it is not built until he answers.
+- Checks: the tests pass on both systems.
+- Status: open
+
+### T0.4-08 Real dollar figures with a per-token key
+
+- Serves: spec question Q4; moved here from stage 0.2 (T0.2-09, D38).
+- Work: with Joshua present, one short session on a real model, using a per-token key that he pastes on the Providers screen. Compare the cost the engine reports with the provider's published prices for the tokens used, and record the figures and the answer to Q4 in `docs/DECISIONS.md`. Run once, by hand, not in `npm run check` or the GitHub runs.
+- Waits on Joshua: a per-token key, which costs money. The stage tag does not wait for it, as the tag of stage 0.2 did not.
+- Status: open
+
+### T0.4-09 End of the stage
+
+- Serves: build plan section 7, "Each stage ends with a tag".
+- Work: write the stage summary in `docs/PROGRESS.md`. Set the version to 0.4.0. Tag `v0.4.0`. The task list for stage 0.5 is the next task.
+- Checks:
+  - Every task above is done, or is recorded as waiting on Joshua.
+  - The tag's run produced both installers.
+- Status: open
 
 ## Stage 0.3 Projects and storage
 
