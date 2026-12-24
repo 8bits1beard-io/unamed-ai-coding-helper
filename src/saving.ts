@@ -60,6 +60,8 @@ export function inFlight(): {
   /** What a project's chat calls as a reply starts (true) and is over. */
   mark(project: number): (yes: boolean) => void;
   has(project: number): boolean;
+  /** Whether a reply is arriving in any project. */
+  any(): boolean;
 } {
   const counts = new Map<number, number>();
   return {
@@ -67,6 +69,7 @@ export function inFlight(): {
       counts.set(project, (counts.get(project) ?? 0) + (yes ? 1 : -1));
     },
     has: (project) => (counts.get(project) ?? 0) > 0,
+    any: () => [...counts.values()].some((count) => count > 0),
   };
 }
 

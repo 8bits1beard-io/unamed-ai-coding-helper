@@ -30,7 +30,7 @@ describe("local models", () => {
       address: "http://127.0.0.1:11434",
       running: true,
       removable: false,
-      models: [...MODELS_ON_THIS_MACHINE].sort(),
+      models: Object.keys(MODELS_ON_THIS_MACHINE).sort(),
       state: "",
     });
     expect(shown.alerts).toEqual([]);

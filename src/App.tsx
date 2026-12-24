@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   type ChatAgent,
   ChatScreen,
@@ -248,6 +248,9 @@ function Workspace({ engineRuns }: { engineRuns: boolean }) {
 
 const NO_SERVERS: ServersView = {
   servers: [],
+  agents: [],
+  choices: [],
+  choosing: false,
   loaded: false,
   looking: false,
   adding: false,
@@ -258,17 +261,36 @@ const NO_SERVERS: ServersView = {
  * The models on the user's own machines. They need neither the engine
  * nor the database to be looked for, so they appear by themselves.
  */
-function Local() {
+function Local({
+  storageReady,
+  onEngineRestart,
+}: {
+  storageReady: boolean;
+  onEngineRestart: () => void;
+}) {
   const call = useMemo(() => backendCall(), []);
   const [view, setView] = useState<ServersView>(NO_SERVERS);
   const servers = useMemo(
-    () => (call === null ? null : createServers(call, setView)),
-    [call],
+    () =>
+      call === null
+        ? null
+        : createServers(call, setView, {
+            restarted: onEngineRestart,
+            // Starting the engine again would cut a reply short.
+            busy: () => FLIGHTS.any(),
+          }),
+    [call, onEngineRestart],
   );
 
   useEffect(() => {
     void servers?.load();
   }, [servers]);
+  // The choices are kept in the database.
+  useEffect(() => {
+    if (storageReady) {
+      void servers?.readChoices();
+    }
+  }, [servers, storageReady]);
 
   if (servers === null) {
     return null;
@@ -279,6 +301,9 @@ function Local() {
       onAdd={(address) => servers.add(address)}
       onRemove={(id) => void servers.remove(id)}
       onLook={() => void servers.load()}
+      onChoose={(agent, server, model) =>
+        void servers.choose(agent, server, model)
+      }
     />
   );
 }
@@ -308,10 +333,23 @@ function Claude() {
 export function App() {
   const [engine, setEngine] = useState<EngineStatus | null>(null);
   const [storage, setStorage] = useState<Storage | null>(null);
+  // Counts the times the engine was started again, to watch each start.
+  const [starts, setStarts] = useState(0);
+  const engineRestarted = useCallback(
+    () => setStarts((count) => count + 1),
+    [],
+  );
 
   useEffect(() => {
     let gone = false;
     void watchEngine({ show: setEngine, stopped: () => gone });
+    return () => {
+      gone = true;
+    };
+  }, [starts]);
+
+  useEffect(() => {
+    let gone = false;
     void readStorage(backendCall()).then((found) => {
       if (!gone) {
         setStorage(found);
@@ -339,7 +377,10 @@ export function App() {
         <Workspace engineRuns={engine?.state === "running"} />
       ) : null}
       {/* Last on the page, after everything the earlier stages put there. */}
-      <Local />
+      <Local
+        storageReady={storage?.state === "ready"}
+        onEngineRestart={engineRestarted}
+      />
       <Claude />
     </main>
   );

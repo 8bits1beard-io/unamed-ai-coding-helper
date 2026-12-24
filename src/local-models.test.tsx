@@ -299,3 +299,206 @@ test("a model's name is shown as text, whatever it holds", async () => {
   expect(html).not.toContain("<img");
   expect(html).toContain("&lt;img");
 });
+
+// Choosing a listed model for an agent (feature F-PROV-6, the local half).
+
+const CHOSEN = {
+  agent: "second",
+  kind: "ollama",
+  address: OLLAMA_HERE.address,
+  model: "llama4:latest",
+} as const;
+
+/** A pretend backend for the choices, beside the one for the servers. */
+function pretendChoices(start: (typeof CHOSEN)[] = []) {
+  const servers = pretend([OLLAMA_HERE, LM_STUDIO_HERE, REMOTE]);
+  let choices = [...start];
+  let refuse: string | null = null;
+  const restarts: string[] = [];
+
+  const call = (command: string, args?: Record<string, unknown>) => {
+    if (command === "model_choices") {
+      servers.calls.push("model_choices null");
+      return Promise.resolve({
+        agents: ["first", "second"],
+        choices: choices.map((choice) => ({ ...choice })),
+      });
+    }
+    if (command === "agent_model_choose") {
+      servers.calls.push(`${command} ${JSON.stringify(args)}`);
+      if (refuse !== null) {
+        return Promise.reject(refuse);
+      }
+      const agent = String(args?.agent);
+      const chosen = args?.chosen as [string, string] | null;
+      choices = choices.filter((choice) => choice.agent !== agent);
+      if (chosen !== null) {
+        choices.push({
+          agent,
+          kind: "ollama",
+          address: chosen[0],
+          model: chosen[1],
+        } as typeof CHOSEN);
+      }
+      return Promise.resolve(null);
+    }
+    return servers.call(command, args);
+  };
+
+  return {
+    call,
+    calls: servers.calls,
+    restarts,
+    restarted: () => restarts.push("restarted"),
+    refuse: (reason: string | null) => {
+      refuse = reason;
+    },
+  };
+}
+
+test("each listed model can be chosen for each agent", async () => {
+  const backend = pretendChoices();
+  const { all, show } = shown();
+  const servers = createServers(backend.call, show);
+  await servers.load();
+  await servers.readChoices();
+
+  const view = all.at(-1) as ServersView;
+  expect(view.agents).toEqual(["first", "second"]);
+  expect(view.choices).toEqual([]);
+  const html = screen(view);
+  // Three models are listed, and there are two agents.
+  expect(html.split('data-action="use-model"').length - 1).toBe(6);
+  expect(html).toMatch(
+    /data-action="use-model"[^>]*data-agent="second"[^>]*data-model="llama4:latest"/,
+  );
+  expect(html).toContain("Use for first");
+  expect(html).toContain("Use for second");
+});
+
+test("choosing a model tells the backend, shows the choice, and says the engine starts again", async () => {
+  const backend = pretendChoices();
+  const { all, show } = shown();
+  const servers = createServers(backend.call, show, {
+    restarted: backend.restarted,
+  });
+  await servers.load();
+  await servers.readChoices();
+
+  const choosing = servers.choose("second", OLLAMA_HERE, "llama4:latest");
+  expect(all.at(-1)).toMatchObject({ choosing: true });
+  await choosing;
+
+  expect(backend.calls).toContain(
+    `agent_model_choose {"agent":"second","chosen":["${OLLAMA_HERE.address}","llama4:latest"]}`,
+  );
+  const view = all.at(-1) as ServersView;
+  expect(view).toMatchObject({ choosing: false, problem: null });
+  expect(view.choices).toEqual([CHOSEN]);
+  // The page is told once, so that it watches the engine start again.
+  expect(backend.restarts).toEqual(["restarted"]);
+
+  const html = screen(view);
+  expect(html).toContain(
+    `second uses llama4:latest from Ollama at ${OLLAMA_HERE.address}.`,
+  );
+  // The model in use is not offered to that agent again.
+  expect(html).toMatch(
+    /data-action="use-model"[^>]*data-agent="second"[^>]*data-model="llama4:latest"[^>]*disabled/,
+  );
+  expect(html).toMatch(
+    /data-action="use-model"[^>]*data-agent="first"[^>]*data-model="llama4:latest">/,
+  );
+});
+
+test("a choice that was made earlier is shown when the app starts", async () => {
+  const backend = pretendChoices([CHOSEN]);
+  const { all, show } = shown();
+  const servers = createServers(backend.call, show);
+  await servers.load();
+  await servers.readChoices();
+
+  expect(screen(all.at(-1) as ServersView)).toContain(
+    `second uses llama4:latest from Ollama at ${OLLAMA_HERE.address}.`,
+  );
+});
+
+test("an agent can go back to its own model", async () => {
+  const backend = pretendChoices([CHOSEN]);
+  const { all, show } = shown();
+  const servers = createServers(backend.call, show, {
+    restarted: backend.restarted,
+  });
+  await servers.load();
+  await servers.readChoices();
+  expect(screen(all.at(-1) as ServersView)).toMatch(
+    /data-action="own-model"[^>]*data-agent="second"/,
+  );
+
+  await servers.choose("second", null, null);
+
+  expect(backend.calls).toContain(
+    'agent_model_choose {"agent":"second","chosen":null}',
+  );
+  expect(all.at(-1)?.choices).toEqual([]);
+  expect(backend.restarts).toEqual(["restarted"]);
+  expect(screen(all.at(-1) as ServersView)).not.toContain("second uses");
+});
+
+test("a choice the backend refuses changes nothing and shows why", async () => {
+  const backend = pretendChoices();
+  const { all, show } = shown();
+  const servers = createServers(backend.call, show, {
+    restarted: backend.restarted,
+  });
+  await servers.load();
+  await servers.readChoices();
+
+  backend.refuse(
+    "Ollama at http://127.0.0.1:11434 does not list that model any more.",
+  );
+  await servers.choose("first", OLLAMA_HERE, "llama4:latest");
+
+  const view = all.at(-1) as ServersView;
+  expect(view).toMatchObject({ choosing: false, choices: [] });
+  expect(view.problem).toContain("does not list that model any more");
+  expect(backend.restarts).toEqual([]);
+});
+
+test("a model is not changed while a reply is arriving", async () => {
+  const backend = pretendChoices();
+  const { all, show } = shown();
+  let arriving = true;
+  const servers = createServers(backend.call, show, {
+    restarted: backend.restarted,
+    busy: () => arriving,
+  });
+  await servers.load();
+  await servers.readChoices();
+  const asked = backend.calls.length;
+
+  await servers.choose("first", OLLAMA_HERE, "llama4:latest");
+
+  // The backend was not asked: changing a model starts the engine again,
+  // which would cut the reply short.
+  expect(backend.calls).toHaveLength(asked);
+  expect(all.at(-1)?.problem).toBe(
+    "A reply is still arriving. Change the model when it has ended.",
+  );
+  expect(backend.restarts).toEqual([]);
+
+  arriving = false;
+  await servers.choose("first", OLLAMA_HERE, "llama4:latest");
+  expect(all.at(-1)).toMatchObject({ problem: null });
+  expect(all.at(-1)?.choices).toHaveLength(1);
+});
+
+test("before the agents are known no model is offered to anyone", async () => {
+  const { call } = pretend();
+  const { all, show } = shown();
+  await createServers(call, show).load();
+
+  const html = screen(all.at(-1) as ServersView);
+  expect(html).toContain("llama4:latest");
+  expect(html).not.toContain('data-action="use-model"');
+});

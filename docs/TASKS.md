@@ -73,7 +73,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - No model name is written in the app's code or settings outside tests (a source check).
   - A provider that is down gives an error for itself and does not empty the list of another.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: the local half is done in its pull request (D63): a model listed by Ollama or LM Studio can be chosen for an agent. The half for providers with a key waits on Joshua (D60), and the two fixed model names leave the code with T0.4-06.
 
 ### T0.4-05 Local models
 

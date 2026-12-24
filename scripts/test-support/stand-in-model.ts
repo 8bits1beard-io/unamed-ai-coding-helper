@@ -13,6 +13,11 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import {
+  LIST_PATHS,
+  listOf,
+  type StandInServerKind,
+} from "./stand-in-servers.ts";
 
 /** Found in this file only. A test fails if it turns up in what ships. */
 export const STAND_IN_MARKER = "stand-in-model-for-tests-only";
@@ -84,6 +89,12 @@ export type StandInOptions = {
    * would be.
    */
   aliases?: Record<string, StandInModel>;
+  /**
+   * Also list those other names the way Ollama or LM Studio lists its
+   * models, so that the stand-in is a whole local server: one that says
+   * which models it holds and answers as them.
+   */
+  listAs?: StandInServerKind;
 };
 
 /**
@@ -123,6 +134,21 @@ export function startStandIn(options: StandInOptions = {}): Promise<StandIn> {
         model = (JSON.parse(body) as { model?: unknown }).model;
       } catch {
         model = undefined;
+      }
+
+      if (
+        options.listAs !== undefined &&
+        request.method === "GET" &&
+        // The stand-in's address ends in /v1; the lists are beside it.
+        request.url === LIST_PATHS[options.listAs]
+      ) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify(
+            listOf(options.listAs, Object.keys(options.aliases ?? {})),
+          ),
+        );
+        return;
       }
 
       const isChat =

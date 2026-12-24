@@ -57,6 +57,7 @@ let standIn: StandIn | undefined;
 // LM Studio at another port, which plays a server on the user's network.
 // Nothing listens at LM Studio's usual port.
 const servers: StandInServer[] = [];
+let ollama: StandIn | undefined;
 
 const application =
   process.platform === "win32"
@@ -80,12 +81,14 @@ export const config: WebdriverIO.Config = {
   logLevel: "warn",
   onPrepare: async () => {
     standIn = await startStandIn({ port: STAND_IN_PORT });
+    // The one at Ollama's address also answers as its models, so that a
+    // listed model can be chosen for an agent and asked something.
+    ollama = await startStandIn({
+      port: USUAL_PORTS.ollama,
+      aliases: MODELS_ON_THIS_MACHINE,
+      listAs: "ollama",
+    });
     servers.push(
-      await startStandInServer(
-        "ollama",
-        MODELS_ON_THIS_MACHINE,
-        USUAL_PORTS.ollama,
-      ),
       await startStandInServer(
         "lmstudio",
         MODELS_ON_THE_NETWORK,
@@ -95,6 +98,7 @@ export const config: WebdriverIO.Config = {
   },
   onComplete: async () => {
     await standIn?.stop();
+    await ollama?.stop();
     for (const server of servers) {
       await server.stop();
     }
