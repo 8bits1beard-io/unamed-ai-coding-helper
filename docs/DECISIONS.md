@@ -812,3 +812,20 @@ Joshua's answer of 2026-12-24: build the ChatGPT sign-in and the live model list
 - **Tests.** Against a pretend engine: a sign-in that completes and the models that follow (the spec's test), every other ending, cancelling, an address that is not OpenAI's in nine forms, an engine that offers nothing or refuses, signing out, and that nothing a far too talkative engine says comes back from any function. Against the real engine: the sign-in is offered, starts with an address at `auth.openai.com`, is pending, and is gone once cancelled. Screen: nine tests, among them that a failed sign-in leaves everything as it was and says why, and that the screen has no field at all. Real app, in the GitHub runs: the section, a sign-in started and cancelled; the address is never opened.
 - **Not tested, and it cannot be here:** a real sign-in from start to finish. Nobody may sign in for Joshua. Whether the engine's way works with his plan, what the models are then called, and whether a prompt is answered, is his hand check. What is known: in stage 0.2 Joshua signed the engine in with his plan by a command of the engine's, outside the app, and both agents answered (D49). What is new and untried is starting that sign-in from the app.
 
+### D70: faster rules (2026-12-24, Joshua)
+
+Joshua's decision, recorded as standing rule 7 at the top of `docs/PROGRESS.md`:
+
+1. Up to three related tasks in one pull request.
+2. A pull request is merged when "Checks on Windows" and "Secret scan" pass and `npm run check` passed on Joshua's Mac. "Checks on macOS" is no longer required and is not waited for. Joshua removed it from the required checks himself.
+3. Codex is waited for at most ten minutes. Its findings, late or not, are the first item of the next pull request.
+4. Installers are built on stage tags only. `.github/workflows/installers.yml` no longer runs on pull requests.
+5. The demonstrations in which a check is broken on purpose to show that it fails are stopped. Tests are still written for every feature.
+6. Before a stage tag, "Checks on macOS" must have passed on the commit being tagged, and every open Codex finding must be fixed or listed.
+
+What follows from it, so that nobody is surprised:
+
+- The UI tests on macOS and the real macOS keychain are seen at the latest before the tag, no longer on every pull request. The local run covers everything else on macOS. A macOS job that does run and fails is still a failure to fix.
+- An installer that does not build is found at the tag, not before. If one fails there, it is fixed and the tag is made again on the fixed commit only with Joshua's word, since moving a pushed tag is his to decide.
+- The build plan still describes one task for each pull request, the demonstrations, and installers on every pull request. Only Joshua edits it; what should change is in `docs/pending/build-plan.md`.
+- Joshua on D69: the sign-in stays in the engine's own data, and the two fixed model names stay until a model is chosen.

@@ -13,7 +13,14 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 3. If something needs Joshua (a protected-file change, a new network address, a sign-in, a command needing approval, money), write it under "Waiting on Joshua", then carry on with every task that does not depend on it. Stop only when nothing at all can proceed.
 4. Joshua's hands-on checks (trying a screen, installing a build) never block a task or a tag.
 5. Dependabot: fix any high-severity alert in something that ships in the app, as a normal task. List the rest in this file, under "Dependabot alerts".
-6. "Installer for macOS" being cancelled because no machine took it never blocks a merge or a tag. Note it and move on (Joshua, 2026-12-24). The three required checks still must pass.
+6. "Installer for macOS" being cancelled because no machine took it never blocks a merge or a tag. Note it and move on (Joshua, 2026-12-24).
+7. **Faster rules (Joshua, 2026-12-24).** They replace anything earlier that says otherwise, in this file or in the build plan (see `docs/pending/build-plan.md`):
+   1. Group work: up to three related tasks in one pull request, not one each.
+   2. Merge when "Checks on Windows" and "Secret scan" pass and the local `npm run check` passed on this Mac. "Checks on macOS" is no longer required and is not waited for.
+   3. Codex: wait at most ten minutes for its review. If it has not arrived, merge. Any findings, late or not, are the first item of the next pull request.
+   4. Installers are built on stage tags only, not on every pull request.
+   5. No more "break it on purpose to show the check fails" demonstrations. Tests are still written for every feature; that does not change.
+   6. Before a stage tag: "Checks on macOS" must have passed on the commit being tagged, and every open Codex finding must be fixed or listed.
 
 ## Where things stand
 
@@ -64,7 +71,7 @@ Hand checks, for when you have a moment (they hold up nothing):
 
 One line for each decision the agent made without waiting (standing rule 2). The detail is in `docs/DECISIONS.md`.
 
-- D69: the ChatGPT sign-in is the engine's own and stays in the engine's data in the app's folder, not in the keychain, because moving it would mean the app reading it. The app opens OpenAI's sign-in page in your browser and no other address. Say if you want it otherwise.
+- D69: the ChatGPT sign-in stays in the engine's own data. Joshua looked on 2026-12-24: fine as it is. The two fixed model names also stay until a model is chosen.
 - D68: providers with a key have a plain screen; a key is typed into a password field and is never kept by the screen.
 
 - D64, corrected: the engine's sign-in for ChatGPT does not need the fetched list. It is there with the fetch off; the agent's first look asked too early. The fetch is on as you said, because its condition holds, but it now serves only one thing: a newer list of model names than the one built into engine 2.6.6. If you would sooner have no request at start-up, say so and it goes off again with one line.
@@ -407,4 +414,5 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: Pull request 36: label back to `macos-26` (`2cace01`), which starts a new run.
 - 2026-12-24: T0.4-06, the ChatGPT sign-in (D69). For Joshua to look at: the sign-in stays in the engine's own data in the app's folder and is not moved to the keychain (D69 says why); a full sign-in is a hand check only he can do; the two fixed model names are still what an agent uses until a model is chosen.
 - 2026-12-24: T0.4-03: the after-restart UI test now also looks for the provider that was added, and lists its models with the key from the keychain.
+- 2026-12-24: Joshua: both review items are fine as they are (where the sign-in is kept; the two fixed model names). Faster rules, standing rule 7 above (D70). The installer workflow now runs on version tags only.
 
