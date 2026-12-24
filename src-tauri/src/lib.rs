@@ -794,6 +794,7 @@ mod tests {
             agents: app_agents(),
             test_provider: None,
             local_providers: Vec::new(),
+            fetch_catalogue: false,
         });
         let choice = Choice {
             agent: "second".to_owned(),

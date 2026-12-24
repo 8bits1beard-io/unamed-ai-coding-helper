@@ -11,6 +11,9 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.4-05: local models. The app looks for Ollama and LM Studio on this computer by itself and lists the models each holds. The address of a server on your network can be added; it is saved and its models are listed too. A listed model cannot be chosen for an agent yet.
 - T0.4-07, first half: the app says whether Claude Code is installed on the computer and, if it is not, how to get it. It never asks for a Claude login. Using Claude Code for Claude models is not built yet.
 - T0.4-04, the local half: a model that Ollama or LM Studio lists can be chosen for either agent, and the agent can be given its own model back. The choice is kept. Changing it starts the engine again.
+- The engine fetches its makers' public list of providers and models when the app starts it, so that newer models are known. The request carries the engine's version and nothing about the user. Tests never make it.
+- The macOS checks and installer are built on macOS 15.
+- Fixed: if another program takes the port the app chose for its engine in the moment before the engine does, the app now tries another port and does not report that the engine failed to start.
 
 ## v0.3.0 (stage 0.3 Projects and storage, 2026-12-24)
 

@@ -384,8 +384,10 @@ export function engineSettingsFor(
 }
 
 /**
- * The switches the app sets on the engine, each to "1". A test holds this
- * list equal to the one in src-tauri/src/engine.rs.
+ * The switches the app can set on the engine, each to "1". A test holds
+ * this list equal to the one in src-tauri/src/engine.rs. The app itself
+ * leaves OPENCODE_DISABLE_MODELS_FETCH unset (decision D64); an engine
+ * that a test starts has it set, so that no test reaches the network.
  */
 export const ENGINE_SWITCHES = [
   "OPENCODE_DISABLE_AUTOUPDATE",
