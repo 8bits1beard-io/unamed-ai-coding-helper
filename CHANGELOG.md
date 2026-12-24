@@ -4,6 +4,10 @@ Author: Joshua Walderbach
 
 One entry per merged task, grouped by version. Versions follow section 6 of `docs/BUILD_PLAN.md`: each completed stage is tagged `v0.<stage>.0`.
 
+## Unreleased (stage 0.3 Projects and storage, will be v0.3.0)
+
+- T0.3-00: wrote the task list for stage 0.3. No code.
+
 ## v0.2.0 (stage 0.2 Engine, 2026-12-23)
 
 - T0.2-00: wrote the task list for stage 0.2. No code.

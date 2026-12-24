@@ -541,3 +541,14 @@ Not known until Joshua signs in: whether the engine offers the two OpenAI models
 - The build plan tags each completed stage `v0.<stage>.0`. The app's own version, defined once in `src-tauri/tauri.conf.json` and copied to `package.json`, `Cargo.toml` and the two lockfiles (D27), is set to the same number in the stage's last task, so that the installers of the tag `v0.2.0` say 0.2.0 on the screen and in their file names.
 - Stage 0.1 did not need this, because the version already was 0.1.0.
 - Made by the agent under Joshua's standing rule for routine decisions, and listed for his review.
+
+## D51. How stage 0.3 is laid out (2026-12-23, task T0.3-00)
+
+Working choices behind the task list, made by the agent under Joshua's standing rules and listed for his review. Each is confirmed or changed by its task.
+
+- **The app's database and the engine's own data are two things.** The engine keeps its sessions. The app keeps, in SQLite (D18), what it needs to show a project again by itself: projects, the conversation as shown, agents, notes. The reason: F-PROJ-2 must hold even if the engine's data is gone or a later engine keeps it differently.
+- **A project is a name and a folder.** The spec's F-PERM-7 speaks of "its project folder". Found by trial: one engine runs sessions in different folders, each opened with its folder, and tells the model about that folder only.
+- **The engine's session is carried on after a restart.** Found by trial: a session and its messages are still there after the engine is stopped and started again on the same data folder.
+- **Notes go in at the head of a new session, with no reply asked for.** Found by trial: the client's `session.synthetic` with `resume: false` does that, and the first request to the model then holds the notes before the user's first message. T0.3-06 decides whether to use it.
+- **The folder is chosen with the system's own folder window.** That needs Tauri's dialog plugin, a new dependency; T0.3-02 checks its license and records it, or uses another way if it does not pass.
+- **Not in this stage:** renaming or removing a project. The spec does not ask for either; both are in `docs/IDEAS.md`.

@@ -16,12 +16,13 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 
 ## Where things stand
 
-- Stage: 0.2 Engine (the gate) is complete, and **the engine passed the gate**; its summary is in the section "Stage 0.2 summary" below. The tag `v0.2.0` is made as soon as the pull request of T0.2-11 has merged; if the log below has no entry for the tag, make it first. Stage 0.3 Projects and storage is next. Stage 0.1 is complete and tagged `v0.1.0`.
+- Stage: 0.3 Projects and storage. Its task list is in `docs/TASKS.md`, written by the agent under the standing rules; the choices behind it are D51. Stage 0.2 is complete and tagged `v0.2.0`, and **the engine passed the gate**; stage 0.1 is tagged `v0.1.0`. Both summaries are below.
+- Done in stage 0.3: T0.3-00 (the task list, D51).
 - Done in stage 0.2: T0.2-00, T0.2-00a, T0.2-01 (the engine is inside the app, D39), T0.2-02 (the app starts and stops it, D40), T0.2-03 (a wrong engine version is refused, D41), T0.2-04 (the password stays private, D42), T0.2-05 (the stand-in model, D43), T0.2-06 (a prompt and its streamed reply, D44; the engine always starts with an "ask about everything" rule, D45), T0.2-07 (two agents on two models, D46), T0.2-10 (the plain chat screen, D47; Joshua tried it with both real models and both replied, D49), T0.2-08 (the session record, D48), T0.2-11 (the stage summary; the app's version is 0.2.0, D50).
 - **Every trial server must be stopped by the same command that started it, or run on a time limit, so that none is left running** (Joshua, 2026-12-23). The sandbox refuses signals to a process that an earlier command started, and it hides such processes from `pgrep` and `lsof`. For the engine, use `scripts/test-support/test-engine.ts`: its runner stops the engine when the script that started it ends, however it ends, and after five minutes in any case.
 - **The engine's model list fetch stays off** (Joshua, 2026-12-23). Revisit it in stage 0.4, where the spec needs a live list from each connected provider. Do not switch it on before then.
 - **How the interface calls the backend is settled** (Joshua, 2026-12-23): as recorded in D41, through the door Tauri gives the page, without Tauri's JavaScript library.
-- Next: the tag `v0.2.0`, then T0.3-00, the task list for stage 0.3, and on through that stage, under the standing rules above. T0.2-09 has moved to stage 0.4 and the stage tag does not wait for it.
+- Next: T0.3-01, the database, and on through stage 0.3, under the standing rules above. T0.2-09 has moved to stage 0.4 and the stage tag does not wait for it.
 - When waiting for GitHub, watch the run with a plain `gh` command; if a timer is declined, check again every few minutes (Joshua, 2026-12-23).
 - Engine files (found on 2026-12-23): OpenCode 2.6.6 is published two ways. As npm packages, one per system, `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`, MIT, no install script, about 235 MB and 274 MB unpacked, from `registry.npmjs.org`, which the sandbox already allows. And as files on the GitHub release `v2.6.6` of `anomalyco/opencode`, with SHA-256 checksums, which `github.com` hands on to `release-assets.githubusercontent.com`, an address not on the list. The task list uses the npm packages.
 - State: every task of stage 0.1 is done. The app starts its own engine, shows a plain chat screen with two agents on two models, and can read a session's record.
@@ -47,6 +48,7 @@ Nothing.
 
 One line for each decision the agent made without waiting (standing rule 2). The detail is in `docs/DECISIONS.md`.
 
+- D51: how stage 0.3 is laid out: the app keeps its own copy of each conversation in its database, a project is a name and a folder chosen with the system's folder window, and renaming or removing a project is left out and put in `docs/IDEAS.md`.
 - D50: the app's version is set to the stage's number in the stage's last task, so the build of the tag `v0.2.0` says 0.2.0.
 - D49: the open check of T0.1-11 (install the macOS installer, see the window open) is counted as met, because Joshua installed a later build and used its chat screen.
 - D48: a step that failed or has not ended is read with no usage, not refused, because the engine reports none for it. A finished step with a missing field is refused.
@@ -64,7 +66,7 @@ Read on 2026-12-23: seven open, all in packages that only development tools use.
 
 ## Stage 0.2 summary
 
-Written on 2026-12-23 as part of T0.2-11, the last task of the stage. The tag `v0.2.0` is made after that task's pull request merges.
+Written on 2026-12-23 as part of T0.2-11, the last task of the stage. The tag `v0.2.0` is on `df3e869`.
 
 **The engine passed the gate.** Every point of the build plan's stage 0.2 was made to work and is held by an automated test on macOS and Windows, except the real dollar check, which Joshua moved to stage 0.4 (D38).
 
@@ -277,3 +279,5 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-23: Pull request 26 (T0.2-08) merged as `0a02ff9`. Codex had no findings. The three required jobs passed first time. "Installer for macOS" was cancelled three times for lack of a runner (the first run and two re-runs) and passed on the third re-run, the last one the rule allows. Joshua's Mac went to sleep during the wait; nothing was lost.
 - 2026-12-23: Trials for stage 0.3 while waiting, each with the engine under the runner. One engine runs sessions in different folders: a session is opened with a folder, and the engine tells the model about that folder only. A session is still there, with its messages, after the engine is stopped and started again on the same data folder, and the next prompt carries the earlier conversation. A note can be put at the head of a session with no reply asked for (the client's `session.synthetic` with `resume: false`); the first request to the model then holds it before the user's first message. A scratch crate showed that `rusqlite` 0.44.0 with SQLite compiled in can be fetched and built in the sandbox (SQLite 3.55.0), and that everything it brings is MIT, Apache-2.0 or Zlib, all on the allowed list.
 - 2026-12-23: T0.2-11. Wrote the stage summary. The app's version is now 0.2.0 in its five places (D50).
+- 2026-12-23: Pull request 27 (T0.2-11) merged as `df3e869`. Codex had no findings. Both macOS jobs were cancelled for lack of a runner: "Installer for macOS" passed on its first re-run and "Checks on macOS" on its second. The tag `v0.2.0` was made on `df3e869` and pushed. Its secret scan and installer run had started when this entry was written; their result goes in a later entry.
+- 2026-12-23: T0.3-00. Wrote the task list for stage 0.3 from the spec, the build plan and the trials logged above (D51). No code.
