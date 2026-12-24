@@ -67,3 +67,29 @@ test("the interface has no way to send SQL", () => {
     expect(text.toLowerCase().includes("sqlite"), name).toBe(false);
   }
 });
+
+test("the interface cannot name a project's folder itself", () => {
+  const app = shipped("src-tauri/src/lib.rs");
+
+  // A project is made of the folder the user chose in the system's own
+  // window, which only the backend opens (decision D53). The command that
+  // makes a project takes a name and nothing else from the interface.
+  expect(app).toMatch(
+    /fn project_add\(\s*name: String,\s*store: tauri::State<[^>]*>,\s*chosen: tauri::State<[^>]*>,\s*data: tauri::State<[^>]*>,\s*\)/,
+  );
+  expect(app).not.toMatch(/folder: (String|PathBuf|std::path::PathBuf),/);
+  expect(app).toContain("rfd::AsyncFileDialog");
+});
+
+test("only the build for the UI tests takes folders from the program that starts it", () => {
+  const app = shipped("src-tauri/src/lib.rs");
+  const [before, after] = app.split('"UI_TEST_PROJECT_FOLDERS"');
+
+  expect(after).toBeDefined();
+  expect(app.split("UI_TEST_PROJECT_FOLDERS").length - 1).toBe(1);
+  // The function that reads it is compiled only with the test feature.
+  const start = before?.lastIndexOf("async fn ask_for_a_folder") ?? -1;
+  expect(before?.slice(0, start).trimEnd()).toMatch(
+    /#\[cfg\(feature = "ui-test"\)\]\s*#\[allow\(clippy::unused_async\)\]$/,
+  );
+});

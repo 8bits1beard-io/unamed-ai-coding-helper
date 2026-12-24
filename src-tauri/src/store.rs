@@ -33,12 +33,18 @@ const STEPS: &[Step] = &[
         name TEXT PRIMARY KEY NOT NULL,
         value TEXT NOT NULL
     ) STRICT;",
+    // 2: the projects. A folder belongs to one project at most.
+    "CREATE TABLE projects (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        folder TEXT NOT NULL UNIQUE CHECK (length(folder) > 0)
+    ) STRICT;",
 ];
 
 /// The app's database, open.
 #[derive(Debug)]
 pub struct Store {
-    connection: Connection,
+    pub(crate) connection: Connection,
 }
 
 /// A refusal, with the reason first and what was done about it last.

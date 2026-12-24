@@ -29,6 +29,9 @@ serde_json = "=1.0.157"
 # The app's own database (decision D18). SQLite is compiled into the app, so
 # users install nothing extra.
 rusqlite = { version = "=0.44.0", features = ["bundled"] }
+# The system's own window for choosing a folder. Opened from this side
+# only, so the interface cannot name a folder itself (decision D53).
+rfd = { version = "=0.18.0", default-features = false }
 
 [features]
 # Builds in the driver that the UI tests use to control the app. It is off
