@@ -4,7 +4,7 @@
 
 [package]
 name = "app"
-version = "0.2.0"
+version = "0.3.0"
 description = "A desktop app for setting up a small team of AI agents."
 authors = ["Joshua Walderbach"]
 license = "GPL-3.0-or-later"

@@ -91,7 +91,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - Notes changed on the screen are in the database, and are still there after a restart.
   - A project with no notes sends none, and one project's notes never reach another project's session.
 - Checks: the tests pass on both systems.
-- Status: done in its pull request (D57)
+- Status: done, pull request 34 (D57). Codex had two findings, both right and both fixed.
 
 ### T0.3-07 End of the stage
 
@@ -100,7 +100,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
 - Checks:
   - Every task above is done.
   - The tag's run produced both installers.
-- Status: open
+- Status: done in its pull request. The summary and the version are in it; the tag `v0.3.0` is pushed once it is merged, and the task list for stage 0.4 is its own task, T0.4-00, as T0.3-00 was.
 
 ## Stage 0.2 Engine (the gate)
 
