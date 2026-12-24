@@ -4,17 +4,29 @@ Author: Joshua Walderbach
 
 The running log. Read this first on every pass. It must always be current enough that a fresh session can continue from it alone.
 
+## Standing rules (Joshua, 2026-12-23)
+
+Every pass follows these. They replace the earlier instructions to stop after a task or a stage.
+
+1. Do not stop between tasks or between stages. When a stage's tasks are done, write the summary, tag it, write the next stage's task list and keep going.
+2. Make routine decisions yourself: take your own recommended option, record it in `docs/DECISIONS.md`, and add one line under "Decisions for Joshua to review". Do not wait.
+3. If something needs Joshua (a protected-file change, a new network address, a sign-in, a command needing approval, money), write it under "Waiting on Joshua", then carry on with every task that does not depend on it. Stop only when nothing at all can proceed.
+4. Joshua's hands-on checks (trying a screen, installing a build) never block a task or a tag.
+5. Dependabot: fix any high-severity alert in something that ships in the app, as a normal task. List the rest in this file, under "Dependabot alerts".
+
 ## Where things stand
 
 - Stage: 0.2 Engine (the gate). Its task list is in `docs/TASKS.md`. Joshua approved it on 2026-12-23 with one change, and his decisions for the stage are D38. Stage 0.1 is complete and tagged `v0.1.0`; its summary is in the section "Stage 0.1 summary" below.
-- Done in stage 0.2: T0.2-00, T0.2-00a, T0.2-01 (the engine is inside the app, D39), T0.2-02 (the app starts and stops it, D40), T0.2-03 (a wrong engine version is refused, D41), T0.2-04 (the password stays private, D42), T0.2-05 (the stand-in model, D43), T0.2-06 (a prompt and its streamed reply, D44; the engine always starts with an "ask about everything" rule, D45), T0.2-07 (two agents on two models, D46), T0.2-10 (the plain chat screen, D47).
+- Done in stage 0.2: T0.2-00, T0.2-00a, T0.2-01 (the engine is inside the app, D39), T0.2-02 (the app starts and stops it, D40), T0.2-03 (a wrong engine version is refused, D41), T0.2-04 (the password stays private, D42), T0.2-05 (the stand-in model, D43), T0.2-06 (a prompt and its streamed reply, D44; the engine always starts with an "ask about everything" rule, D45), T0.2-07 (two agents on two models, D46), T0.2-10 (the plain chat screen, D47; Joshua tried it with both real models and both replied, D49), T0.2-08 (the session record, D48).
 - **Every trial server must be stopped by the same command that started it, or run on a time limit, so that none is left running** (Joshua, 2026-12-23). The sandbox refuses signals to a process that an earlier command started, and it hides such processes from `pgrep` and `lsof`. For the engine, use `scripts/test-support/test-engine.ts`: its runner stops the engine when the script that started it ends, however it ends, and after five minutes in any case.
 - **The engine's model list fetch stays off** (Joshua, 2026-12-23). Revisit it in stage 0.4, where the spec needs a live list from each connected provider. Do not switch it on before then.
 - **How the interface calls the backend is settled** (Joshua, 2026-12-23): as recorded in D41, through the door Tauri gives the page, without Tauri's JavaScript library.
-- Next: stop and tell Joshua the chat screen is ready (see "Waiting on Joshua"). After that T0.2-08, then the list of Dependabot alerts, then T0.2-11 (Joshua's order of 2026-12-23), without waiting for Joshua's go-ahead (his instruction of 2026-12-23). Stop only when he is needed, and write exactly what is needed at the top of "Waiting on Joshua" as well as telling him. T0.2-09 has moved to stage 0.4 and the stage tag does not wait for it.
-- **Stop when the chat screen (T0.2-10) is ready** and tell Joshua how to open it and how to sign the engine in (his instruction of 2026-12-23). Do not start on the Dependabot alerts before then; after the chat screen, list them with what each affects and whether it ships in the app. When waiting for GitHub, watch the run with a plain `gh` command; if a timer is declined, check again every few minutes.
+- Next: T0.2-11, the stage summary and the tag `v0.2.0`. Then the task list for stage 0.3 and on, under the standing rules above. T0.2-09 has moved to stage 0.4 and the stage tag does not wait for it.
+- When waiting for GitHub, watch the run with a plain `gh` command; if a timer is declined, check again every few minutes (Joshua, 2026-12-23).
 - Engine files (found on 2026-12-23): OpenCode 2.6.6 is published two ways. As npm packages, one per system, `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`, MIT, no install script, about 235 MB and 274 MB unpacked, from `registry.npmjs.org`, which the sandbox already allows. And as files on the GitHub release `v2.6.6` of `anomalyco/opencode`, with SHA-256 checksums, which `github.com` hands on to `release-assets.githubusercontent.com`, an address not on the list. The task list uses the npm packages.
-- State: every task of stage 0.1 is done. One check is still open from T0.1-11: Joshua installs the macOS installer and sees the window open. The repository holds an empty Tauri app that opens one window and shows its name and version.
+- State: every task of stage 0.1 is done. The app starts its own engine, shows a plain chat screen with two agents on two models, and can read a session's record.
+- Installers are built on pull requests and on tags, not on `main`. The newest build is in the newest run of the "Installers" workflow.
+- Signing the bundled engine in is one command, kept here for reuse (it worked for Joshua on 2026-12-23, D49): `E="$HOME/Library/Application Support/io.github.8bits1beard-io.agents-app/engine"; XDG_DATA_HOME="$E/data" XDG_CONFIG_HOME="$E/config" XDG_STATE_HOME="$E/state" XDG_CACHE_HOME="$E/cache" OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_FREE_MODELS=1 "/Applications/AI Coding Helper.app/Contents/MacOS/opencode" auth login openai --standalone`
 - Claude Code settings are in `.claude/settings.json` (D35). A guard reads every shell command. It also refuses a harmless command whose text mentions a refused one, so write files with the file tools, not from the shell.
 - Shell commands run in a sandbox (D35, D36). Nine files are protected and an agent cannot change them by any route; a change to one is a patch that Joshua reads and applies himself with `! git apply <file>`.
 - **Guard findings that branch protection or the sandbox already cover** (Joshua, 2026-12-22, D36): answer the finding with that reason, list it under "Needs Joshua's review", and save the fix as a file in `docs/pending/`. Do not ask Joshua to apply each one as it comes.
@@ -29,20 +41,25 @@ The running log. Read this first on every pass. It must always be current enough
 
 ## Waiting on Joshua
 
-- **The chat screen is ready (T0.2-10). Try it with the real models:**
-  1. On GitHub, open the Actions tab, choose the "Installers" workflow, open its newest run on `main`, and download `installer-macos-26` under Artifacts. Unzip it, open the disk image and drag the app to Applications, replacing an older copy.
-  2. Sign the bundled engine in, once, with this one command in Terminal. It runs the engine that is inside the app, with its files in the app's own engine folder, and opens OpenAI's sign-in for your ChatGPT plan:
+Nothing.
 
-     `E="$HOME/Library/Application Support/io.github.8bits1beard-io.agents-app/engine"; XDG_DATA_HOME="$E/data" XDG_CONFIG_HOME="$E/config" XDG_STATE_HOME="$E/state" XDG_CACHE_HOME="$E/cache" OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_FREE_MODELS=1 "/Applications/AI Coding Helper.app/Contents/MacOS/opencode" auth login openai --standalone`
+## Decisions for Joshua to review
 
-  3. Open the app. It is not signed, so the first time use System Settings, Privacy & Security, "Open Anyway". Below the app's name is the chat screen. Pick an agent, type a message, press Send. Send one message to each agent and tell the agent what you saw.
-  4. Not known until you try: whether the engine offers `openai` and the two models while its model list fetch is off. If the command says it does not know `openai`, or the app says it has no way to reach the model after you signed in, tell the agent; the fetch switch is then your decision (D47).
-- **For T0.1-11: install the macOS installer and confirm the window opens.** Steps:
-  1. On GitHub, open the repository's Actions tab, choose the "Installers" workflow, and open its newest run on `main` or on pull request 13.
-  2. At the bottom of the run page, under Artifacts, download `installer-macos-26` and unzip it. Inside is `AI Coding Helper_0.1.0_aarch64.dmg`.
-  3. Open the disk image and drag the app to Applications.
-  4. Open the app. It is not signed, so macOS will refuse the first time. Go to System Settings, Privacy & Security, scroll down, and choose "Open Anyway" for AI Coding Helper.
-  5. Confirm one window opens, titled "AI Coding Helper", showing "AI Coding Helper 0.1.0". Then tell the agent, and delete the app if you like.
+One line for each decision the agent made without waiting (standing rule 2). The detail is in `docs/DECISIONS.md`.
+
+- D49: the open check of T0.1-11 (install the macOS installer, see the window open) is counted as met, because Joshua installed a later build and used its chat screen.
+- D48: a step that failed or has not ended is read with no usage, not refused, because the engine reports none for it. A finished step with a missing field is refused.
+- D48: the relay passes on one more request, a read of one session by its name, for its total.
+
+## Dependabot alerts
+
+Read on 2026-12-23: seven open, all in packages that only development tools use. None is part of the app, so none is fixed as a task (standing rule 5). Each goes away when the tool that brings it moves to a fixed version.
+
+- 12, high, `domutils` (fixed in 4.1.0): slow on very large documents. Brought by `cheerio` inside `webdriverio`, the UI test tool. Does not ship.
+- 11 and 8, medium, `domutils`: the same package and the same route. Does not ship.
+- 6, medium, `css-what` (fixed in 8.1.0): passes on unsafe characters in a CSS selector. Brought by `cheerio` inside `webdriverio`. Does not ship.
+- 3 and 1, medium, `minimatch` (fixed in 11.0.8 and 11.0.1): wrong or slow matching of file patterns. Brought by `mocha` and `archiver` inside the UI test tools. Does not ship.
+- 2, medium, `glob` (fixed in 14.0.6): a missing limit on ignore patterns. Brought by `mocha`. Does not ship.
 
 ## Stage 0.1 summary
 
@@ -109,7 +126,7 @@ None.
 ## Needs Joshua's review: noted by the agent
 
 - The engine's own built-in agents (`build` and others) are still there beside the two the app writes. The rule for the whole engine makes them ask (D45), but the app does not hide or disable them (D46).
-- The engine's interface has a call that runs a shell command in a session directly. Only the app's own interface can reach it, through the relay, and nothing uses it. It could be refused at the relay (D46).
+- The engine's interface has a call that runs a shell command in a session directly. The relay has refused it since T0.2-10 (D47).
 
 ## Needs Joshua's review: Codex findings answered instead of fixed
 
@@ -230,4 +247,6 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-23: T0.2-07. Trials first, each with the engine under the runner: two agents written into the settings answer one session in turn, each on its own model; the engine starts with agents on the two OpenAI models before any sign-in and then lists no provider and no model. Tests first: the agent tests failed for want of `startAgentSession`. A third test the agent wrote, about opening a session as an agent the app did not write, was removed before any run that could pass and before any commit: it did not say what should happen, and the question it raised is recorded in D46 instead. The Rust tests could not be built until the code existed. D46 records the design and two things for Joshua's review.
 - 2026-12-23: Pull request 24 (T0.2-07) merged as `e89398f`. Codex had no findings and all jobs passed with no re-run. The first full check of that task had failed once, rightly: the new JSON file had no entry in the header check, and it is now listed as exempt as the other JSON files are.
 - 2026-12-23: T0.2-10. Trials first, under the runner: a prompt with no sign-in is accepted and then fails as `provider.no-route`; the client's calls were listed with a pretend fetch to learn their exact paths. Reading the client showed how wide the engine's interface is, so the relay now passes on only what the app uses and refuses a session that brings rules of its own (D47). Tests first: the chat tests failed for want of `src/chat.tsx`. The engine tests for the token counts and for the missing sign-in were written after the few lines they test, so they were not seen to fail. The new Rust tests could not be built until the code existed. Two words in the agent's own new source check were too broad (one matched a read from the network, one a comment) and were taken out before any commit. One earlier unit test changed to ask for more: a path that only looks like the pairing path is now refused, where the test had said it is let through. One earlier UI test changed because the screen did: it read all the text on the screen and expected only the name and version; it now reads the first line and expects the same. Not known until the GitHub runs: whether the UI test of the chat screen passes in the real app. It could not be run here.
-
+- 2026-12-23: Pull request 25 (T0.2-10) merged as `020b948`. Codex had no findings. "Checks on macOS" was cancelled once for lack of a runner and passed on its first re-run. The UI test of the chat screen passed in the real app on both systems.
+- 2026-12-23: Joshua installed that build, signed the engine in with the one command and sent one message to each agent through his ChatGPT plan. Both replied: the first with "Tokens: 5055 in, 11 out", the second with "Tokens: 4521 in, 11 out" (D49). He gave five standing rules, now at the top of this file.
+- 2026-12-23: T0.2-08. A trial first, under the runner: the engine's record of a session with two agents, and of one whose steps broke off. Tests first: both new test files failed for want of `src/record.ts`. With the code written, the tests on samples passed and the two with the real engine failed, rightly: the engine refuses a page request that names both a cursor and an order. Fixed in the code. The relay's test for a read of one session was seen to fail before the relay let it through. The seven Dependabot alerts were read and listed above; none is in the app.

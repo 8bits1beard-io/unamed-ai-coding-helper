@@ -517,3 +517,21 @@ The UI test:
 
 Not known until Joshua signs in: whether the engine offers the two OpenAI models, and the `openai` sign-in itself, while its model list fetch is off (D40, and Joshua's instruction to keep it off until stage 0.4). The two model names are inside the engine program. If the sign-in or the first message fails for that reason, the switch is Joshua's to decide.
 
+## D48. The session record in the app's own form (2026-12-23, task T0.2-08)
+
+- **What the engine keeps**, found by trial with the stand-in. A session's list of messages holds one entry of the kind `assistant` for every step, with its agent, its model and provider, its cost in dollars, its tokens (input, output, reasoning, cache read, cache write) and its times (created, first token, streamed, completed). The session itself holds a total cost and total tokens. The list comes in pages, newest first unless asked otherwise; the engine's cursor carries the order and it refuses a request that names both.
+- **The cost is the price times the tokens.** With the stand-in's prices, 100 tokens in and 20 out at 1 and 2 dollars a million came back as 0.00014 dollars, and 200 and 40 at 10 and 20 as 0.0028.
+- **The total is more than the steps**, as the spec's engine test found. In the trial the difference was exactly one more answer from the first model, 100 tokens in and 20 out: the engine asks a model for the session's title, and that is in the total and in no step. The app keeps the total as the engine reports it and reports the difference beside it as the engine's overhead. A difference below zero would be passed on as it is.
+- **A step that failed** is in the record with an error and with no cost and no tokens. The app reads it as a failed step with no usage, which is not a usage of zero. The same holds for a step that has not ended. A finished step must report both.
+- **Nothing is guessed.** A field that is missing or of the wrong kind refuses the whole record with an error that names the step and the field and repeats nothing the engine sent. A cost must be a number of zero or more; a token count must also be whole.
+- **Where it lives.** In the interface, `src/record.ts`, beside the client (D44). It reads the list and then the session, so the total is never older than the steps.
+- **The relay passes on one more request**: a read of one session by its name, for its total. Nothing else about a session by its name is passed on; removing or changing one is refused (D47).
+- **Not covered.** The stand-in reports no reasoning or cache tokens, so those are read from the engine as zero in the engine tests and with other values only in the tests on samples. Real dollar figures wait for stage 0.4 (T0.2-09).
+
+## D49. Both real models answered, and how the work goes on from here (2026-12-23, Joshua)
+
+- **Joshua tried the chat screen** in the installed build, signed in through his ChatGPT plan. The first agent (`openai/gpt-6.3-astra`) replied "Hello, lovely to meet you!" with "Tokens: 5055 in, 11 out". The second (`openai/gpt-6.1-terra`) replied "Hello, I hope you're well!" with "Tokens: 4521 in, 11 out". That is the last check of T0.2-10.
+- **This answers what D47 left open.** With its model list fetch off, the engine offers the `openai` sign-in and both models. The fetch stays off (Joshua's instruction, until stage 0.4).
+- **It also shows the app from an installer starts and opens its window**, which was the open check of T0.1-11. The agent counts that check as met; listed for Joshua's review.
+- **About 4,500 to 5,000 tokens go in with a one-line message.** That is the engine's own instructions and tool descriptions for the agent. Noted for the cost features; nothing is changed.
+- **New standing rules from Joshua**, written at the top of `docs/PROGRESS.md`: do not stop between tasks or stages; make routine decisions, record them here and list each in one line for his review; what needs him goes under "Waiting on Joshua" while everything else carries on; his hands-on checks never block a task or a tag; a high-severity Dependabot alert in something that ships in the app is fixed as a normal task, and the rest are listed.

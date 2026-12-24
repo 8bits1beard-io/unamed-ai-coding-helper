@@ -622,17 +622,18 @@ fn is_used_by_the_app(method: &str, name: &str) -> bool {
             let Some(rest) = name.strip_prefix("/api/session/") else {
                 return false;
             };
-            let Some((session, action)) = rest.split_once('/') else {
-                return false;
-            };
+            // A session by its name alone is the session itself, which is
+            // only ever read: its total cost and tokens.
+            let (session, action) = rest.split_once('/').unwrap_or((rest, ""));
             let named = !session.is_empty()
                 && session
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
             named
+                && !(action.is_empty() && rest.contains('/'))
                 && matches!(
                     (method, action),
-                    ("POST", "prompt" | "interrupt" | "agent") | ("GET", "message")
+                    ("POST", "prompt" | "interrupt" | "agent") | ("GET", "message" | "")
                 )
         }
     }
@@ -1232,6 +1233,8 @@ mod tests {
             ("POST", "/api/session/ses_1/agent"),
             ("GET", "/api/session/ses_1/message"),
             ("GET", "/api/session/ses_1/message?limit=5"),
+            // The session itself, for its total cost and tokens.
+            ("GET", "/api/session/ses_1"),
         ] {
             assert_eq!(relay_problem(method, path), None, "{method} {path}");
         }
@@ -1261,6 +1264,10 @@ mod tests {
             ("POST", "/api/permission/request"),
             ("GET", "/api/permission/saved"),
             ("DELETE", "/api/session/ses_1"),
+            ("POST", "/api/session/ses_1"),
+            ("PATCH", "/api/session/ses_1"),
+            ("GET", "/api/session/ses_1/"),
+            ("GET", "/api/session/.."),
             ("GET", "/api/session/ses_1/prompt"),
             ("POST", "/api/session/ses_1/message"),
             ("POST", "/api/session//prompt"),
