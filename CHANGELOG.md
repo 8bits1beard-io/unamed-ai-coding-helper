@@ -4,7 +4,7 @@ Author: Joshua Walderbach
 
 One entry per merged task, grouped by version. Versions follow section 6 of `docs/BUILD_PLAN.md`: each completed stage is tagged `v0.<stage>.0`.
 
-## Unreleased (stage 0.3 Projects and storage, will be v0.3.0)
+## v0.3.0 (stage 0.3 Projects and storage, 2026-12-24)
 
 - T0.3-00: wrote the task list for stage 0.3. No code.
 - T0.3-01: the app has a database of its own, one SQLite file in its data folder, with SQLite compiled into the app. An older file is brought up to date step by step; a newer one, another program's, or a file that is not a database is refused and left as it is, and the screen says that nothing will be saved (D52).
@@ -13,6 +13,7 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.3-04: saving as you go. Every message is saved to the app's database when it is sent, before the engine is asked, and its reply is saved as it arrives and when it ends. Each project has its own conversation, engine session and token total, shown again when the project is opened (D55).
 - T0.3-05: pick up where you left off. When the app starts it shows the project that was open, its conversation and the agent that answered last. A reply cut short by the app closing is marked as interrupted. The next message carries on in the same engine session, or in a new one, with a note, when the engine no longer has it (D56).
 - T0.3-06: project notes. Each project has a short text of goals, decisions and where work stopped. It is written on a plain screen, saved as it changes, and given to every new session in the project before its first message (D57).
+- T0.3-07: end of the stage. The stage summary, and the app's version set to 0.3.0.
 
 ## v0.2.0 (stage 0.2 Engine, 2026-12-23)
 

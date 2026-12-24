@@ -17,12 +17,12 @@ Every pass follows these. They replace the earlier instructions to stop after a 
 ## Where things stand
 
 - Stage: 0.3 Projects and storage. Its task list is in `docs/TASKS.md`, written by the agent under the standing rules; the choices behind it are D51. Stage 0.2 is complete and tagged `v0.2.0`, and **the engine passed the gate**; stage 0.1 is tagged `v0.1.0`. Both summaries are below.
-- Done in stage 0.3: T0.3-00 (the task list, D51), T0.3-01 (the database, D52), T0.3-02 (projects in the database, D53), T0.3-03 (the project sidebar, D54), T0.3-04 (saving as you go, D55), T0.3-05 (pick up where you left off, D56), T0.3-06 (project notes, D57).
+- Done in stage 0.3: T0.3-00 (the task list, D51), T0.3-01 (the database, D52), T0.3-02 (projects in the database, D53), T0.3-03 (the project sidebar, D54), T0.3-04 (saving as you go, D55), T0.3-05 (pick up where you left off, D56), T0.3-06 (project notes, D57), T0.3-07 (end of the stage).
 - Done in stage 0.2: T0.2-00, T0.2-00a, T0.2-01 (the engine is inside the app, D39), T0.2-02 (the app starts and stops it, D40), T0.2-03 (a wrong engine version is refused, D41), T0.2-04 (the password stays private, D42), T0.2-05 (the stand-in model, D43), T0.2-06 (a prompt and its streamed reply, D44; the engine always starts with an "ask about everything" rule, D45), T0.2-07 (two agents on two models, D46), T0.2-10 (the plain chat screen, D47; Joshua tried it with both real models and both replied, D49), T0.2-08 (the session record, D48), T0.2-11 (the stage summary; the app's version is 0.2.0, D50).
 - **Every trial server must be stopped by the same command that started it, or run on a time limit, so that none is left running** (Joshua, 2026-12-23). The sandbox refuses signals to a process that an earlier command started, and it hides such processes from `pgrep` and `lsof`. For the engine, use `scripts/test-support/test-engine.ts`: its runner stops the engine when the script that started it ends, however it ends, and after five minutes in any case.
 - **The engine's model list fetch stays off** (Joshua, 2026-12-23). Revisit it in stage 0.4, where the spec needs a live list from each connected provider. Do not switch it on before then.
 - **How the interface calls the backend is settled** (Joshua, 2026-12-23): as recorded in D41, through the door Tauri gives the page, without Tauri's JavaScript library.
-- Next: T0.3-07, the end of stage 0.3: the summary, the tag `v0.3.0`, and the task list of stage 0.4, under the standing rules above. T0.2-09 has moved to stage 0.4 and the stage tag does not wait for it.
+- Next: the tag `v0.3.0` once T0.3-07 is merged, then T0.4-00, the task list of stage 0.4 (Providers and keys), under the standing rules above. T0.2-09 has moved to stage 0.4 and the stage tag does not wait for it.
 - When waiting for GitHub, watch the run with a plain `gh` command; if a timer is declined, check again every few minutes (Joshua, 2026-12-23).
 - Engine files (found on 2026-12-23): OpenCode 2.6.6 is published two ways. As npm packages, one per system, `@opencode/cli-darwin-arm64` and `@opencode/cli-windows-x64`, MIT, no install script, about 235 MB and 274 MB unpacked, from `registry.npmjs.org`, which the sandbox already allows. And as files on the GitHub release `v2.6.6` of `anomalyco/opencode`, with SHA-256 checksums, which `github.com` hands on to `release-assets.githubusercontent.com`, an address not on the list. The task list uses the npm packages.
 - State: every task of stage 0.1 is done. The app starts its own engine, shows a plain chat screen with two agents on two models, and can read a session's record.
@@ -46,9 +46,13 @@ Nothing blocks the work.
 
 - **The tag `v0.2.0` has no macOS installer.** GitHub cancelled that job four times for lack of a macOS runner: the first run and all three re-runs the rule allows (run 51504779952). The agent has not run it a fifth time. The Windows installer of the tag was built. What you can do, whenever you like: open that run on GitHub and press "Re-run failed jobs" at a quieter hour. Until then, the macOS installer from pull request 27's "Installers" run is built from the same files as the tag and says 0.2.0. Nothing later depends on this, so the work goes on.
 
+- **Pull request 35 (T0.3-07, the end of stage 0.3) could not get a macOS runner.** "Checks on macOS" was cancelled four times for lack of a runner: the first run and all three re-runs the rule allows (run 51554245857, 2026-12-24). The agent has not re-run it a fourth time. Everything else on that commit passed, and Codex had no findings. The commit that records this starts a run of its own, as every commit does; if that one gets a runner and passes, the pull request is merged and tagged in the normal way, and this entry says so in the log. If it does not, the merge and the tag `v0.3.0` wait: open the pull request on GitHub and press "Re-run failed jobs" at a quieter hour. Work on stage 0.4 goes on meanwhile, on branches that start from this one.
+- **Spec question Q3, before F-PROV-3 is built** (build plan section 9, "Before stage 0.4"): do Anthropic's current terms allow driving a user's own installed Claude Code from a third-party app? Only you can answer it. Stage 0.4 is laid out so that every other provider feature is built first, and the Claude plan task waits for your answer.
+
 Hand checks, for when you have a moment (they hold up nothing):
 
-- The system's folder window, once the sidebar of T0.3-03 is merged: add a project and see that the window opens and the folder you pick is the one shown.
+- The system's folder window: add a project and see that the window opens and the folder you pick is the one shown. No test can show this; the tests are given folders in place of the window (D53).
+- Stage 0.3 as a whole, in the build of the tag `v0.3.0`: add two projects, talk in each, write notes, quit in the middle of a reply and start again.
 
 ## Decisions for Joshua to review
 
@@ -83,6 +87,31 @@ Read on 2026-12-23: seven open, all in packages that only development tools use.
 - 6, medium, `css-what` (fixed in 8.1.0): passes on unsafe characters in a CSS selector. Brought by `cheerio` inside `webdriverio`. Does not ship.
 - 3 and 1, medium, `minimatch` (fixed in 11.0.8 and 11.0.1): wrong or slow matching of file patterns. Brought by `mocha` and `archiver` inside the UI test tools. Does not ship.
 - 2, medium, `glob` (fixed in 14.0.6): a missing limit on ignore patterns. Brought by `mocha`. Does not ship.
+
+## Stage 0.3 summary
+
+Written on 2026-12-24 as part of T0.3-07, the last task of the stage. The tag `v0.3.0` goes on the merge of that task.
+
+**Projects and storage are in.** Each of F-PROJ-1 to F-PROJ-3 is built, and each of the spec's tests for them is held by an automated test on macOS and Windows.
+
+- **What exists.** The app has a database of its own, one SQLite file in its data folder, compiled in, with a numbered layout that an older file is brought up to. A project is a name and a folder the user chose in the system's own window. A sidebar lists the projects; opening one shows its conversation, its token total and its notes. Every message is saved before the engine is asked and every reply as it arrives. Each project has its own engine session, which runs in the project's folder, and the backend refuses a session anywhere else. Quit or crash in the middle of a reply, and the next start shows the project that was open, its conversation, the agent that answered last, and the half reply marked as interrupted; the next message carries on in the same session. Notes are saved as they are typed and given to every new session before its first message.
+- **The spec's tests, and what holds each.** A message sent in project A is not in project B's history or usage: the database tests, the engine test of two sessions' records, and the UI test. End the app without warning in the middle of a reply: a test that aborts a second process with half a reply saved, and the UI test across two starts of the real app. The first request of a new session includes the notes: the engine test with the real engine and the stand-in model. The user can view and edit the notes: the notes tests and the UI test.
+- **How it went.** Eight tasks, T0.3-00 to T0.3-07, in pull requests 28 to 35. No task was blocked. Decisions D51 to D57 were recorded.
+- **What the stage taught.**
+  - Codex earned its place. It had no findings on the first four tasks and ten on the next three (five, three and two), every one a real fault in new code, most of them about what happens when two things overlap: a project left and opened again in the middle of a reply or a save, a save that fails, two copies of the app. All were fixed with a test first, before reaching `main`.
+  - "Saved as arriving" does not mean "still arriving". Whether something is at work on a reply is known only to the window that asked, and between copies of the app only through a lock the system lets go of when a copy ends.
+  - The UI tests share one data folder from file to file. That made a restart testable, and it also broke two older tests that assumed an empty screen. Tests that look at the screen now name what they look at and compare with what was there before.
+  - The repository's own source checks stopped one fix before it was committed: the backend still opens no file to read it.
+  - The stand-in model had a timing fault of its own that showed once on Windows, and was fixed in the stand-in. The test it failed was not changed.
+  - GitHub had no macOS runner for a job several times in this stage. Each time the job was cancelled at 15 minutes, and a new commit or a re-run got one. The tag `v0.2.0` is the one case where three re-runs did not.
+- **Still open for Joshua.**
+  - Answer spec question Q3 before the Claude plan task of stage 0.4 (see "Waiting on Joshua").
+  - Read "Decisions for Joshua to review" (D48 to D57) and the two lists "Needs Joshua's review".
+  - The idea "only one running copy of the app" in `docs/IDEAS.md`.
+  - Apply `docs/pending/build-plan.md` with his next batch of protected-file changes.
+  - Install the build of the tag, use it, and note anything that works but feels wrong.
+- **Known and not acted on.** The seven Dependabot alerts of stage 0.2, unchanged: one high, all in development tools, none in the app.
+- **Not done in this stage, by design.** Renaming or removing a project (in `docs/IDEAS.md`). Sending earlier messages again to a new session when the engine has lost the old one (D56). Dollar figures (stage 0.4 and 0.7). Any look: the sidebar, the chat and the notes are plain until stage 0.5.
 
 ## Stage 0.2 summary
 
@@ -217,6 +246,7 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 | T0.1-12 | Small to medium, same session | One documentation pass, one guard script with sixteen tests, two live demonstrations. |
 | T0.1-12a | Medium, same session | Three Codex reviews, three sets of changes prepared for Joshua to apply, sandbox trials, three documentation passes. |
 | T0.1-13 | Small, same session | A README, two files placed by Joshua, the stage summary. |
+| Stage 0.3, T0.3-00 to T0.3-07 | Large, two session days | Eight pull requests. Most of the time went to waiting for GitHub and to ten Codex findings in T0.3-04 to T0.3-06, each fixed with a test first. |
 
 ## Log
 
@@ -324,4 +354,7 @@ Every Codex finding that was answered with a reason, rather than fixed, is liste
 - 2026-12-24: T0.3-06. Written while pull request 33 was in review, set aside for that pull request's fixes, and moved to its own branch from the new `main` before any commit. Seen to fail first: the engine test (the spec's test for F-PROJ-3) and the tests of the notes screen. Written with their code: the Rust tests, and the interface tests of notes in the chat. Then `npm run check` passed. Not known until the GitHub runs: whether the notes UI test passes in the real app, and whether the note reaches a session through the backend's relay there (the engine test goes to the engine directly; the relay's rule for the new path has a unit test).
 - 2026-12-24: Pull request 34 (T0.3-06), first commit `c6a7b62`. Both checks jobs failed in the UI tests, on the stage 0.2 chat test only: it asked for the one place to type on the page, and the notes made a second. The notes UI test, the two restart files with their new notes lines, and the saving test passed in the real app at this first run (log read for macOS). The chat test now names the place to type in the conversation; what it checks is unchanged (D57).
 - 2026-12-24: Pull request 34, Codex on the first commit: two findings, both right. Notes being saved when a project was left could be replaced by an older text when it was opened again, and a failed reading of the notes let the first message go without them. Both fixed with tests seen to fail first (D57).
+- 2026-12-24: Pull request 34 (T0.3-06) merged as `7c34c25`, on its third commit `c501165`: all six jobs passed with no re-run and Codex had no findings.
+- 2026-12-24: T0.3-07. The stage summary, and the version 0.3.0 in its five places (D50). The tag `v0.3.0` is pushed after this task's pull request is merged, on the merge.
+- 2026-12-24: Pull request 35 (T0.3-07), commit `480e997`. Codex had no findings. Windows checks, both installers and the secret scan passed. "Checks on macOS" was cancelled at 15 minutes for lack of a runner on the first run and on all three re-runs (annotation read each time). No fourth re-run was made; recorded under "Waiting on Joshua". The work goes on under standing rule 3.
 
