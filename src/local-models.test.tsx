@@ -502,3 +502,40 @@ test("before the agents are known no model is offered to anyone", async () => {
   expect(html).toContain("llama4:latest");
   expect(html).not.toContain('data-action="use-model"');
 });
+
+test("a server added or removed while the servers are being asked is not undone by the older answer", async () => {
+  // The survey's answer is held back until the test lets it go, and is
+  // what the backend knew when the survey began.
+  let release: (servers: Server[]) => void = () => {};
+  const held = new Promise<Server[]>((resolve) => {
+    release = resolve;
+  });
+  const backend = pretend([OLLAMA_HERE, LM_STUDIO_HERE, REMOTE]);
+  let hold = false;
+  const call = async (command: string, args?: Record<string, unknown>) => {
+    if (hold && command === "local_servers") {
+      return held;
+    }
+    const answer = await backend.call(command, args);
+    // The pretend backend numbers every added server alike.
+    return command === "local_server_add"
+      ? { ...(answer as Server), id: 9 }
+      : answer;
+  };
+  const { all, show } = shown();
+  const servers = createServers(call, show);
+  await servers.load();
+
+  hold = true;
+  const looking = servers.load();
+  const other = "http://192.168.1.30:1234";
+  expect(await servers.add(other)).toBe(true);
+  const added = all.at(-1)?.servers.at(-1);
+  await servers.remove(4);
+  // The old snapshot: the removed server is in it, the added one is not.
+  release([OLLAMA_HERE, LM_STUDIO_HERE, REMOTE]);
+  await looking;
+
+  expect(all.at(-1)?.looking).toBe(false);
+  expect(all.at(-1)?.servers).toEqual([OLLAMA_HERE, LM_STUDIO_HERE, added]);
+});
