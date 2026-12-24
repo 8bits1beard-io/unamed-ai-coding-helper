@@ -38,8 +38,8 @@ jobs:
         # To add a platform, add a line here and one in scripts/installers.ts.
         include:
           - name: Installer for macOS
-            # macOS 15 on Apple Silicon, the same image as the checks (decision D65).
-            image: macos-15
+            # Apple Silicon, the same image as the checks (decision D65).
+            image: macos-26
           - name: Installer for Windows
             image: windows-2025
 

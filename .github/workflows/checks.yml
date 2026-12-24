@@ -33,9 +33,9 @@ jobs:
         # Exact images, not "latest" (decision D21).
         include:
           - name: Checks on macOS
-            # macOS 15 on Apple Silicon. Jobs on macos-26 were often cancelled
-            # because no machine took them (decision D65).
-            image: macos-15
+            # Apple Silicon. macos-15 was tried on 2026-12-24 and found a
+            # machine less often than this one (decision D65).
+            image: macos-26
           - name: Checks on Windows
             image: windows-2025
 
