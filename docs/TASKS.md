@@ -92,6 +92,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - The spec's test: a message addressed to the reviewer is answered by the reviewer.
   - A name that is no agent's is said to be unknown before anything is sent.
   - Everything the earlier stages' UI tests look at is still there.
+  - A message typed and not yet sent is still there after the engine was started again for a change of model (noted with Codex's finding on pull request 40).
 - Status: open
 
 ### T0.5-07 Handoffs by summary

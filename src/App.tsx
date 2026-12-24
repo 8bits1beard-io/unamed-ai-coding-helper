@@ -51,10 +51,13 @@ import { readStorage, type Storage, StorageNotice } from "./storage";
 function Chat({
   project,
   notes,
+  paused,
 }: {
   project: Project;
   /** Reads the project's notes as they are now, for a new session. */
   notes: () => Promise<string>;
+  /** Whether sending waits while a model is being changed. */
+  paused: boolean;
 }) {
   const call = useMemo(() => backendCall(), []);
   const [agents, setAgents] = useState<ChatAgent[] | null>(null);
@@ -155,6 +158,7 @@ function Chat({
       earlier={earlier}
       underWay={underWay}
       notes={notes}
+      paused={paused}
     />
   );
 }
@@ -173,9 +177,12 @@ let NOTES: ReturnType<typeof notesByProject> | null = null;
 function OpenProject({
   project,
   engineRuns,
+  paused,
 }: {
   project: Project;
   engineRuns: boolean;
+  /** Whether sending waits while a model is being changed. */
+  paused: boolean;
 }) {
   const call = useMemo(() => backendCall(), []);
   const [view, setView] = useState<NotesView>(NOTES_UNREAD);
@@ -200,7 +207,9 @@ function OpenProject({
       <section aria-label="Conversation" data-project={project.id}>
         <h2>{project.name}</h2>
         {/* A conversation belongs to its project and is not carried over. */}
-        {engineRuns ? <Chat project={project} notes={current} /> : null}
+        {engineRuns ? (
+          <Chat project={project} notes={current} paused={paused} />
+        ) : null}
       </section>
       {/* The notes need the database only, so they do not wait for the engine. */}
       {notes === null ? null : (
@@ -223,7 +232,14 @@ const NO_PROJECTS: ProjectsView = {
  * database and the chat needs the engine, so each appears when its own
  * part of the app is ready.
  */
-function Workspace({ engineRuns }: { engineRuns: boolean }) {
+function Workspace({
+  engineRuns,
+  paused,
+}: {
+  engineRuns: boolean;
+  /** Whether sending waits while a model is being changed. */
+  paused: boolean;
+}) {
   const call = useMemo(() => backendCall(), []);
   const [view, setView] = useState<ProjectsView>(NO_PROJECTS);
   const projects = useMemo(
@@ -252,7 +268,12 @@ function Workspace({ engineRuns }: { engineRuns: boolean }) {
           Add a project, or open one, to start a conversation.
         </p>
       ) : (
-        <OpenProject key={open.id} project={open} engineRuns={engineRuns} />
+        <OpenProject
+          key={open.id}
+          project={open}
+          engineRuns={engineRuns}
+          paused={paused}
+        />
       )}
     </>
   );
@@ -523,14 +544,13 @@ export function App() {
       <StorageNotice storage={storage} />
       <EngineNotice status={engine} />
       {engine?.state === "starting" ? <p>The engine is starting.</p> : null}
-      {engine?.state === "running" && changes > 0 ? (
-        <p data-part="model-changing">A model is being changed.</p>
-      ) : null}
       {storage?.state === "ready" ? (
         // While a model is being changed no reply may begin: the engine
-        // is about to be stopped. The chat is away for that long, as it is
-        // while the engine starts.
-        <Workspace engineRuns={engine?.state === "running" && changes === 0} />
+        // is about to be stopped. Sending waits; what is typed stays.
+        <Workspace
+          engineRuns={engine?.state === "running"}
+          paused={changes > 0}
+        />
       ) : null}
       {/* Last on the page, after everything the earlier stages put there. */}
       <Local
