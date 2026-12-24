@@ -80,6 +80,10 @@ pub struct Conversation {
 /// shorter; this stops a fault from filling the disk.
 const MOST_TEXT: usize = 4 * 1024 * 1024;
 
+/// What a turn says when the app ended before its reply did.
+const INTERRUPTED: &str =
+    "This reply was interrupted: the app closed before it finished. What is shown is not the whole reply.";
+
 fn failed(error: rusqlite::Error) -> String {
     format!("The app could not use its database: {error}.")
 }
@@ -210,6 +214,20 @@ impl Store {
             );
         }
         Ok(())
+    }
+
+    /// Ends every turn whose reply was still arriving. Called once when
+    /// the app starts, when no reply can be arriving: such a turn is left
+    /// from a start of the app that ended in the middle of the reply. What
+    /// had arrived is kept and marked as not a complete reply. Returns how
+    /// many turns were marked.
+    pub fn end_interrupted_turns(&self) -> Result<usize, String> {
+        self.connection
+            .execute(
+                "UPDATE turns SET state = 'failed', error = ?1 WHERE state = 'arriving'",
+                [INTERRUPTED],
+            )
+            .map_err(failed)
     }
 
     /// Remembers which session of the engine a project's conversation
@@ -620,6 +638,89 @@ mod tests {
                 .map(|session| session.id),
             Some("ses_2".to_owned())
         );
+    }
+
+    /// Set for the copy of the tests that plays the app ending without
+    /// warning: the database file it writes to, and the project.
+    const ENDS_IN: &str = "TURNS_TEST_ENDS_WITHOUT_WARNING_IN";
+
+    /// Not a test of its own. Run by the test below in another process,
+    /// it saves half a reply and ends at once, as a crash would: nothing
+    /// is closed and nothing is tidied.
+    #[test]
+    fn plays_the_app_ending_without_warning() {
+        let Ok(told) = std::env::var(ENDS_IN) else {
+            return;
+        };
+        let (file, project) = told.rsplit_once('|').expect("a file and a project");
+        let store = Store::open(std::path::Path::new(file)).expect("the database");
+        let project = project.parse().expect("a project");
+        store
+            .remember_session(project, "ses_kept", "second")
+            .expect("remembered");
+        let turn = store
+            .begin_turn(project, "second", "maker/model", "What was I asking?")
+            .expect("a turn");
+        store
+            .save_turn(turn, &arriving("Half a rep"))
+            .expect("saved");
+        std::process::abort();
+    }
+
+    #[test]
+    fn after_the_app_ended_without_warning_the_half_reply_is_marked_as_interrupted() {
+        let place = Place::new("crash");
+        let store = place.store();
+        let whole = store
+            .begin_turn(place.a, "first", "maker/model", "An earlier question.")
+            .expect("a turn");
+        store
+            .save_turn(whole, &finished("Its whole reply.", 100, 20))
+            .expect("saved");
+        drop(store);
+
+        // Another process saves half a reply and ends without warning.
+        let file = place.folder.join("app").join("app.sqlite");
+        let ended = std::process::Command::new(std::env::current_exe().expect("this program"))
+            .args([
+                "--exact",
+                "turns::tests::plays_the_app_ending_without_warning",
+            ])
+            .env(ENDS_IN, format!("{}|{}", file.display(), place.a))
+            .output()
+            .expect("the other process ran");
+        assert!(!ended.status.success(), "it was to end without warning");
+
+        // The next start of the app.
+        let store = place.store();
+        assert_eq!(store.end_interrupted_turns().expect("marked"), 1);
+
+        let seen = store.conversation(place.a).expect("the conversation");
+        assert_eq!(seen.turns.len(), 2);
+        // What had finished is as it was.
+        assert_eq!(seen.turns[0].reply, "Its whole reply.");
+        assert_eq!((seen.turns[0].done, &seen.turns[0].error), (true, &None));
+        // The half reply is kept, and marked as not a complete reply.
+        let half = &seen.turns[1];
+        assert_eq!(half.question, "What was I asking?");
+        assert_eq!(half.reply, "Half a rep");
+        assert!(half.done);
+        let error = half.error.as_deref().expect("it is marked");
+        assert!(error.contains("interrupted"), "{error}");
+        assert_eq!(half.tokens, None);
+        // The agent setup is intact: the session and who answered in it.
+        assert_eq!(
+            seen.session,
+            Some(Session {
+                id: "ses_kept".to_owned(),
+                agent: "second".to_owned()
+            })
+        );
+        // The project that was not in use is untouched.
+        assert_eq!(store.conversation(place.b).expect("B").turns, []);
+
+        // A second start finds nothing more to mark.
+        assert_eq!(place.store().end_interrupted_turns().expect("marked"), 0);
     }
 
     #[test]

@@ -410,7 +410,10 @@ pub fn run() {
                 .map_err(|error| format!("The app has no data folder: {error}."));
             let store = data
                 .clone()
-                .and_then(|folder| Store::open(&folder.join(DATABASE_FILE)));
+                .and_then(|folder| Store::open(&folder.join(DATABASE_FILE)))
+                // No reply can be arriving yet, so one saved as arriving
+                // was cut short when the app last ended.
+                .and_then(|store| store.end_interrupted_turns().map(|_| store));
             app.manage(SharedStore::new(Mutex::new(store)));
             app.manage(DataFolder(data.unwrap_or_default()));
             app.manage(SharedChoice::default());

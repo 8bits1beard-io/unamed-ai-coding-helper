@@ -171,3 +171,48 @@ export async function sendMessage(text: string): Promise<void> {
     { timeout: 90_000, timeoutMsg: "the reply never finished" },
   );
 }
+
+/**
+ * The message the first of the two restart test files sends, and the
+ * second looks for after the app was started again.
+ */
+export const ASKED_BEFORE_THE_RESTART = "Asked before the restart.";
+
+/** The last turn of the conversation on the screen. */
+export function readLastTurn(): Promise<{
+  question: string;
+  reply: string;
+  done: boolean;
+  notes: string[];
+  alerts: string[];
+} | null> {
+  return browser.execute(() => {
+    const last = [
+      ...document.querySelectorAll(
+        'section[aria-label="Conversation"] ol > li',
+      ),
+    ].at(-1);
+    if (last === undefined) {
+      return null;
+    }
+    const texts = (query: string) =>
+      [...last.querySelectorAll(query)].map((part) => part.textContent ?? "");
+    return {
+      question: last.querySelector("p")?.textContent ?? "",
+      reply: last.querySelector('[data-part="reply"]')?.textContent ?? "",
+      done: last.getAttribute("data-done") === "true",
+      notes: texts('[data-part="note"]'),
+      alerts: texts('[role="alert"]'),
+    };
+  });
+}
+
+/** The agent that is chosen for the next message. */
+export function readChosenAgent(): Promise<string | null> {
+  return browser.execute(
+    () =>
+      document.querySelector<HTMLInputElement>(
+        'section[aria-label="Conversation"] input[type="radio"]:checked',
+      )?.value ?? null,
+  );
+}

@@ -44,6 +44,7 @@ function pretend(
       calls.push(`start ${agent}`);
       return Promise.resolve(`ses_${sessions}`);
     },
+    hasSession: () => Promise.resolve(true),
     switchAgent: (sessionID, agent) => {
       calls.push(`switch ${sessionID} ${agent}`);
       return Promise.resolve();
