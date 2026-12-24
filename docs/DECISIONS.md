@@ -628,3 +628,17 @@ Working choices behind the task list, made by the agent under Joshua's standing 
 - **The interface tests for notes in the chat were written together with the code**, after the engine test had been seen to fail. The tests of the notes screen were seen to fail first.
 - **The chat UI test changed with the screen, again as in D54.** It looked for the one place to type on the page. With the notes there are two, so it now names the one in the conversation. What it checks is unchanged.
 - **Added after Codex's review, two findings, both right and both fixed.** First: a project's notes have one control for as long as the window is open, shared by every opening of the project. Before, a project left while its notes were being saved, and opened again, read the database before that save and could show, and later save, an older text. Second: notes that cannot be read are not treated as no notes. The new session's first message is not sent, the turn says why, and the next message tries again.
+
+## D58. How stage 0.4 is laid out (2026-12-24, task T0.4-00)
+
+Working choices behind the task list, made by the agent under Joshua's standing rules and listed for his review. Each is confirmed or changed by its task.
+
+- **The order.** The keychain first, because every later task keeps a secret in it. Then API keys, other endpoints, the live model list, local models and the ChatGPT sign-in. The two tasks that need Joshua come last: the Claude plan (spec question Q3) and the real dollar check (spec question Q4, moved here by D38). Nothing else waits for them, and the stage tag does not wait for the dollar check, as in stage 0.2.
+- **The Claude plan task is split by what needs an answer.** Finding out whether Claude Code is installed, and explaining how to get it, touches no one's terms and is built without waiting. Using it for Claude models is not built until Joshua has answered Q3.
+- **A key reaches the engine without a file.** The spec's test for F-PROV-1 is that no file under the app's data folder contains a saved key. The engine's own way of keeping a key writes one. So the plan is to keep the key in the keychain and hand it to the engine process in its environment when the app starts it, named from the engine's settings. Whether the engine's settings allow that is the first thing T0.4-02 finds out; if they do not, the task stops and the choice is put to Joshua, because any other way puts a key in a file.
+- **The interface never gets a secret back.** It hands a key over once. After that it can ask only whether one is there.
+- **Changing a provider restarts the engine.** The engine reads its settings when it starts (D45), and sessions survive a restart (D56).
+- **The engine's own catalogue of models stays off** (Joshua, 2026-12-23), so the live list of F-PROV-6 is to come from each provider's own answer. If T0.4-04 finds that it cannot, that is put to Joshua before anything is switched on.
+- **Tests use stand-ins only.** The stand-in model gains a model list, a key check, and the answers of Ollama and LM Studio. A stand-in plays the sign-in service for F-PROV-2. No real provider, key or sign-in is used in any automated test. Joshua's own sign-in and the dollar check are hand checks.
+- **One new dependency is expected**, a keychain crate, with its license checked first. The newest release seen on 2026-12-24 was a pre-release; T0.4-01 takes the newest stable one.
+- **One plain Providers screen**, with no look of its own, until stage 0.5.
