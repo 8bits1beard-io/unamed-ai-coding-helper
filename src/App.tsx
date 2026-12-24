@@ -29,6 +29,12 @@ import { inFlight, loadWhenSettled, saverFor } from "./saving";
 const FLIGHTS = inFlight();
 import { type ClaudeCode, ClaudePlan, readClaudeCode } from "./claude-plan";
 import { createServers, LocalModels, type ServersView } from "./local-models";
+import {
+  createProviders,
+  NO_PROVIDERS,
+  Providers,
+  type ProvidersView,
+} from "./providers";
 import { Notes, notesByProject, type NotesView } from "./notes";
 import { readStorage, type Storage, StorageNotice } from "./storage";
 
@@ -263,9 +269,12 @@ const NO_SERVERS: ServersView = {
  */
 function Local({
   storageReady,
+  starts,
   onEngineRestart,
 }: {
   storageReady: boolean;
+  /** How often the engine was started again, here or elsewhere. */
+  starts: number;
   onEngineRestart: () => void;
 }) {
   const call = useMemo(() => backendCall(), []);
@@ -285,12 +294,13 @@ function Local({
   useEffect(() => {
     void servers?.load();
   }, [servers]);
-  // The choices are kept in the database.
+  // The choices are kept in the database. Another part of the page can
+  // change them, and the engine starts again when one does.
   useEffect(() => {
     if (storageReady) {
       void servers?.readChoices();
     }
-  }, [servers, storageReady]);
+  }, [servers, storageReady, starts]);
 
   if (servers === null) {
     return null;
@@ -304,6 +314,58 @@ function Local({
       onChoose={(agent, server, model) =>
         void servers.choose(agent, server, model)
       }
+    />
+  );
+}
+
+/**
+ * The providers that take a key. They are kept in the database, and
+ * their keys in the keychain.
+ */
+function Keyed({
+  storageReady,
+  starts,
+  onEngineRestart,
+}: {
+  storageReady: boolean;
+  starts: number;
+  onEngineRestart: () => void;
+}) {
+  const call = useMemo(() => backendCall(), []);
+  const [view, setView] = useState<ProvidersView>(NO_PROVIDERS);
+  const providers = useMemo(
+    () =>
+      call === null
+        ? null
+        : createProviders(call, setView, {
+            restarted: onEngineRestart,
+            // Starting the engine again would cut a reply short.
+            busy: () => FLIGHTS.any(),
+          }),
+    [call, onEngineRestart],
+  );
+
+  useEffect(() => {
+    if (storageReady) {
+      void providers?.load();
+    }
+  }, [providers, storageReady, starts]);
+
+  if (providers === null || !storageReady) {
+    return null;
+  }
+  return (
+    <Providers
+      view={view}
+      onSaveKey={(provider, key) => providers.saveKey(provider, key)}
+      onRemoveKey={(provider) => void providers.removeKey(provider)}
+      onAdd={(name, address, key) => providers.add(name, address, key)}
+      onRemove={(endpoint) => void providers.remove(endpoint)}
+      onListModels={(provider) => void providers.listModels(provider)}
+      onChoose={(agent, provider, model) =>
+        void providers.choose(agent, provider, model)
+      }
+      onGiveBack={(agent) => void providers.giveBack(agent)}
     />
   );
 }
@@ -379,9 +441,15 @@ export function App() {
       {/* Last on the page, after everything the earlier stages put there. */}
       <Local
         storageReady={storage?.state === "ready"}
+        starts={starts}
         onEngineRestart={engineRestarted}
       />
       <Claude />
+      <Keyed
+        storageReady={storage?.state === "ready"}
+        starts={starts}
+        onEngineRestart={engineRestarted}
+      />
     </main>
   );
 }

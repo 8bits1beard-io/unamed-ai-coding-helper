@@ -13,6 +13,7 @@ One entry per merged task, grouped by version. Versions follow section 6 of `doc
 - T0.4-04, the local half: a model that Ollama or LM Studio lists can be chosen for either agent, and the agent can be given its own model back. The choice is kept. Changing it starts the engine again.
 - The engine fetches its makers' public list of providers and models when the app starts it, so that newer models are known. The request carries the engine's version and nothing about the user. Tests never make it.
 - The macOS checks and installer are built on macOS 15.
+- T0.4-02, T0.4-03 and the rest of T0.4-04: providers with a key. Paste a key for OpenAI, Anthropic, Google Gemini or OpenRouter, or add any OpenAI-compatible provider by its address and a key. Keys are kept in the system's keychain and never reach the engine: the app adds the key on the way to the provider. Each provider's models are listed live and can be chosen for an agent.
 - Fixed: if another program takes the port the app chose for its engine in the moment before the engine does, the app now tries another port and does not report that the engine failed to start.
 
 ## v0.3.0 (stage 0.3 Projects and storage, 2026-12-24)

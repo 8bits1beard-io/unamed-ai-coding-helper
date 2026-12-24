@@ -51,7 +51,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - The key is not in the engine's settings file, in the interface's memory after the save, or in any message the backend returns.
   - UI test, in the GitHub runs: paste a key for the stand-in provider and get a reply.
 - Checks: the tests pass on both systems.
-- Status: open again. Joshua chose on 2026-12-24: the key never enters the engine; the app adds it on the way to the provider (D60, option 1). The trial with the key in the engine's environment stays as a record and is not used by the app. In work: the listener that adds the key is written and tested (D67); saving a key, the screen and the engine's settings are next.
+- Status: open again. Joshua chose on 2026-12-24: the key never enters the engine; the app adds it on the way to the provider (D60, option 1). The trial with the key in the engine's environment stays as a record and is not used by the app. Built (D67, D68): the listener, the keychain, the screen. The UI test has not run yet; it runs in the GitHub runs only.
 
 ### T0.4-03 Other providers
 
@@ -62,7 +62,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - The endpoint is still there after a restart, and its key is in no file.
   - An address that is not `http` or `https`, or has a name and password inside it, is refused.
 - Checks: the tests pass on both systems.
-- Status: open (it waited for D60, answered on 2026-12-24).
+- Status: built with T0.4-02 (D68). The UI test has not run yet.
 
 ### T0.4-04 The live model list
 
@@ -73,7 +73,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - No model name is written in the app's code or settings outside tests (a source check).
   - A provider that is down gives an error for itself and does not empty the list of another.
 - Checks: the tests pass on both systems.
-- Status: the local half is done in its pull request (D63): a model listed by Ollama or LM Studio can be chosen for an agent. The half for providers with a key waits on Joshua (D60), and the two fixed model names leave the code with T0.4-06.
+- Status: the local half is done in its pull request (D63): a model listed by Ollama or LM Studio can be chosen for an agent. The half for providers with a key is built with T0.4-02 (D68); its UI test has not run yet. The two fixed model names leave the code with T0.4-06.
 
 ### T0.4-05 Local models
 

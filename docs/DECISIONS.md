@@ -781,3 +781,13 @@ Decided by the agent under the standing rules. This is the backend; the screen f
 - **Saving or removing a key does not restart the engine**: the key is read for each request.
 - **Tests.** Backend, with a list in memory in place of the keychain and pretend providers: the list and its order; a key saved, shown only as present, removed; keys and endpoints that are refused; nothing kept when the keychain fails; the key in no database file; the models exactly as listed, read three times with three different lists; Anthropic's headers; refusals and a provider that is down, without the key in the message; a keyed choice in the engine's settings.
 
+### D68, continued: the Providers screen (2026-12-24)
+
+- A plain section, "Providers", last on the page (`src/providers.tsx`). Each provider is a row: its name and address, and either a field for a key or "A key is saved" with buttons to list its models and to remove the key. The user's own providers have a Remove button. Below is the form for another provider: name, address, key.
+- **A key is typed into a password field, which shows dots, with the browser's own remembering turned off.** The field is emptied the moment the form is sent, before the backend answers. Nothing the screen keeps holds a key; a test reads everything it ever showed.
+- A provider whose address begins with `http` carries a sentence saying the key is not encrypted on its way there.
+- **Models appear when the user asks for them**, one provider at a time, and are asked for again each time. A provider that cannot list them says why in its own row; the others are not touched.
+- Beside each model is one button for each agent, as for local models. The engine starts again on a choice, and both model sections read the choices again whenever it does, so that one does not show what the other replaced.
+- **The stand-in model can now ask for its key before listing its models too**, as a real provider does.
+- **Tests.** Screen, with a pretend backend that takes keys in and never gives one back: ten tests. The real app, in the GitHub runs (`ui-tests/providers.spec.ts`): the four well-known providers and no key; a provider added with a wrong key is refused in the provider's own words and removed; with the right key the page holds no key afterwards, the models are exactly the stand-in's, one answers an agent's message, and the agent gets its own model back. The key there goes into the runner's real keychain.
+

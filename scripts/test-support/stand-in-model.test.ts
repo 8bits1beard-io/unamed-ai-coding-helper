@@ -289,6 +289,30 @@ test("the stand-in can be a whole local server: it lists its other names and ans
   ).toBe(404);
 });
 
+test("a stand-in that asks for a key asks for it before it lists its models too", async () => {
+  const started = await startStandIn({
+    aliases: { "keyed-one": "alpha" },
+    listAs: "lmstudio",
+    key: "sk-stand-in-test-key",
+  });
+  standIns.push(started);
+
+  const without = await fetch(`${started.url}/models`);
+  expect(without.status).toBe(401);
+  const wrong = await fetch(`${started.url}/models`, {
+    headers: { authorization: "Bearer sk-another" },
+  });
+  expect(wrong.status).toBe(401);
+  expect(started.refused).toBe(2);
+
+  const right = await fetch(`${started.url}/models`, {
+    headers: { authorization: "Bearer sk-stand-in-test-key" },
+  });
+  expect(right.status).toBe(200);
+  const list = (await right.json()) as { data: { id: string }[] };
+  expect(list.data.map((model) => model.id)).toEqual(["keyed-one"]);
+});
+
 test("the stand-in asks for no key unless it is told to", async () => {
   const started = await standIn();
 

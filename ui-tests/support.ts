@@ -340,3 +340,83 @@ export async function localModelsReady() {
   });
   return readLocalModels();
 }
+
+/**
+ * For the providers test: a stand-in that asks for a key, as a real
+ * provider does, at a port of its own. The key stands for a user's key.
+ * It is not a secret.
+ */
+export const KEYED_PROVIDER_PORT = 47633;
+export const KEYED_PROVIDER_KEY = "sk-stand-in-0123456789-not-a-real-key";
+export const KEYED_PROVIDER_MODELS = {
+  "keyed-writer": "alpha",
+  "maker/keyed-reader:free": "beta",
+} as const;
+
+/** A provider as the Providers section shows it. */
+export type ShownProvider = {
+  id: string;
+  name: string;
+  hasKey: boolean;
+  own: boolean;
+  notEncrypted: boolean;
+  /** The models it lists on the page. Nothing until it was asked. */
+  models: string[] | null;
+  /** Why it could not list them, if the page says. */
+  modelsProblem: string | null;
+};
+
+/** What the Providers section shows now. */
+export function readProviders(): Promise<{
+  loaded: boolean;
+  providers: ShownProvider[];
+  choices: string[];
+  choosing: boolean;
+  alerts: string[];
+  /** Everything typed into the section's fields, to show a key is gone. */
+  typed: string[];
+}> {
+  return browser.execute(() => {
+    const section = document.querySelector('section[aria-label="Providers"]');
+    const all = (root: Element | null, query: string) =>
+      Array.from(root?.querySelectorAll(query) ?? []);
+    return {
+      loaded: section?.querySelector('ul[data-part="providers"]') != null,
+      providers: all(section, 'ul[data-part="providers"] > li').map((item) => {
+        const models = item.querySelector('ul[data-part="models"]');
+        const none = item.querySelector('[data-part="models-state"]');
+        return {
+          id: item.getAttribute("data-provider") ?? "",
+          name:
+            item.querySelector('[data-part="provider-name"]')?.textContent ??
+            "",
+          hasKey: item.getAttribute("data-has-key") === "true",
+          own: item.getAttribute("data-own") === "true",
+          notEncrypted:
+            item.querySelector('[data-part="not-encrypted"]') !== null,
+          models:
+            models !== null
+              ? all(models, '[data-part="model-name"]').map(
+                  (name) => name.textContent ?? "",
+                )
+              : none !== null
+                ? []
+                : null,
+          modelsProblem:
+            item.querySelector('[data-part="models-problem"]')?.textContent ??
+            null,
+        };
+      }),
+      choices: all(section, 'ul[data-part="choices"] > li').map((item) =>
+        (item.firstChild?.textContent ?? "").trim(),
+      ),
+      choosing: section?.querySelector('[data-part="choosing"]') != null,
+      alerts: all(section, '[role="alert"]').map(
+        (alert) => alert.textContent ?? "",
+      ),
+      typed: all(section, "input").map(
+        (field) => (field as HTMLInputElement).value,
+      ),
+    };
+  });
+}
