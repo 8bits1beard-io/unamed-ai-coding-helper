@@ -47,6 +47,29 @@ export function saverFor(call: BackendCall, project: number): Saver {
   };
 }
 
+/** What the screen shows for a reply whose end never reached the database. */
+const NOT_SAVED_TO_ITS_END =
+  "This reply was not saved to its end. What is shown is not the whole reply.";
+
+/**
+ * Counts, for each project, the replies that a screen of this window is
+ * working on. A turn saved as arriving says only that its end was not
+ * saved. Whether anything is still at work on it is known here alone.
+ */
+export function inFlight(): {
+  /** What a project's chat calls as a reply starts (true) and is over. */
+  mark(project: number): (yes: boolean) => void;
+  has(project: number): boolean;
+} {
+  const counts = new Map<number, number>();
+  return {
+    mark: (project) => (yes) => {
+      counts.set(project, (counts.get(project) ?? 0) + (yes ? 1 : -1));
+    },
+    has: (project) => (counts.get(project) ?? 0) > 0,
+  };
+}
+
 /**
  * Reads one project's conversation for a screen that is about to carry it
  * on. A reply can still be arriving: the user opened another project
@@ -55,6 +78,10 @@ export function saverFor(call: BackendCall, project: number): Saver {
  * again after each `wait` and shown as it grows, and it is handed over
  * only when every reply has ended. Resolves with null when `gone` says
  * that the project was left in the meantime.
+ *
+ * A reply saved as arriving while `live` says that nothing is at work on
+ * it will never end: saving its end failed. It is not waited for. It is
+ * shown as ended and marked as not a complete reply.
  */
 export async function loadWhenSettled(
   call: BackendCall,
@@ -63,6 +90,7 @@ export async function loadWhenSettled(
     show(turns: Turn[]): void;
     wait(): Promise<void>;
     gone(): boolean;
+    live(): boolean;
   },
 ): Promise<Earlier | null> {
   for (;;) {
@@ -72,6 +100,20 @@ export async function loadWhenSettled(
     }
     if (saved.turns.every((turn) => turn.done)) {
       return saved;
+    }
+    if (!screen.live()) {
+      return {
+        turns: saved.turns.map((turn) =>
+          turn.done
+            ? turn
+            : {
+                ...turn,
+                done: true,
+                error: turn.error ?? NOT_SAVED_TO_ITS_END,
+              },
+        ),
+        session: saved.session,
+      };
     }
     screen.show(saved.turns);
     await screen.wait();

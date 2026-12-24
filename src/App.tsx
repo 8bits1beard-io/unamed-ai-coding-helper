@@ -23,7 +23,10 @@ import {
   type ProjectsView,
   Sidebar,
 } from "./projects";
-import { loadWhenSettled, saverFor } from "./saving";
+import { inFlight, loadWhenSettled, saverFor } from "./saving";
+
+/** The replies this window is working on, by project. */
+const FLIGHTS = inFlight();
 import { readStorage, type Storage, StorageNotice } from "./storage";
 
 /**
@@ -44,6 +47,7 @@ function Chat({ project }: { project: Project }) {
     () => (call === null ? undefined : saverFor(call, project.id)),
     [call, project.id],
   );
+  const underWay = useMemo(() => FLIGHTS.mark(project.id), [project.id]);
   const conversations = useMemo(
     () =>
       call === null
@@ -76,6 +80,7 @@ function Chat({ project }: { project: Project }) {
       show: setArriving,
       wait: () => new Promise((resolve) => setTimeout(resolve, 500)),
       gone: () => gone,
+      live: () => FLIGHTS.has(project.id),
     }).then(
       (saved) => {
         if (saved !== null) {
@@ -126,6 +131,7 @@ function Chat({ project }: { project: Project }) {
       folder={project.folder}
       saver={saver}
       earlier={earlier}
+      underWay={underWay}
     />
   );
 }

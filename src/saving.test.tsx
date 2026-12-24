@@ -23,7 +23,7 @@ import {
   type ReplyEvent,
   type Tokens,
 } from "./conversation";
-import { loadWhenSettled, saverFor } from "./saving";
+import { inFlight, loadWhenSettled, saverFor } from "./saving";
 
 const agents: ChatAgent[] = [
   { name: "first", model: "maker/model-one" },
@@ -399,6 +399,7 @@ test("a conversation whose reply is still arriving is shown as it grows, and han
         return Promise.resolve();
       },
       gone: () => false,
+      live: () => true,
     },
   );
 
@@ -443,9 +444,134 @@ test("waiting for a reply to end stops when the project is left", async () => {
         return Promise.resolve();
       },
       gone: () => left,
+      live: () => true,
     },
   );
 
   expect(earlier).toBeNull();
   expect(loads).toBe(1);
+});
+
+test("the end of a reply is saved again when saving it failed", async () => {
+  const { conversations, saver, saved, refuseSave } = world();
+  const views: Turn[][] = [];
+  let failures = 0;
+  const flaky: Saver = {
+    ...saver,
+    save: (id, turn) => {
+      if (turn.done && failures < 2) {
+        failures += 1;
+        return Promise.reject(new Error("The database is busy."));
+      }
+      return saver.save(id, turn);
+    },
+  };
+  const chat = createChat(conversations, agents, (turns) => views.push(turns), {
+    saver: flaky,
+  });
+
+  await chat.send("Hello.", "first");
+
+  expect(failures).toBe(2);
+  expect(saved.at(-1)).toMatchObject({ reply: "Fine.", done: true });
+  expect(views.at(-1)?.at(-1)?.notes).toEqual([]);
+
+  // One that never can be saved is given up after a few tries.
+  let tries = 0;
+  refuseSave("The disk is full.");
+  const counting: Saver = {
+    ...saver,
+    save: (id, turn) => {
+      tries += 1;
+      return saver.save(id, turn);
+    },
+  };
+  await createChat(conversations, agents, (turns) => views.push(turns), {
+    saver: counting,
+  }).send("Hello.", "first");
+  expect(tries).toBe(3);
+  expect(views.at(-1)?.at(-1)?.notes.join(" ")).toContain("could not be saved");
+});
+
+test("the chat says when a reply is under way and when it is over, however it ends", async () => {
+  const said: boolean[] = [];
+  const good = world();
+  await createChat(good.conversations, agents, () => {}, {
+    saver: good.saver,
+    underWay: (yes) => said.push(yes),
+  }).send("Hello.", "first");
+  expect(said).toEqual([true, false]);
+
+  const failing = world(() => Promise.reject(new Error("The model failed.")));
+  failing.refuseSave("The disk is full.");
+  await createChat(failing.conversations, agents, () => {}, {
+    saver: failing.saver,
+    underWay: (yes) => said.push(yes),
+  }).send("Hello.", "first");
+  expect(said).toEqual([true, false, true, false]);
+
+  // A message that was never sent was never under way.
+  const unsent = world();
+  unsent.refuseBegin("The disk is full.");
+  await createChat(unsent.conversations, agents, () => {}, {
+    saver: unsent.saver,
+    underWay: (yes) => said.push(yes),
+  }).send("Hello.", "first");
+  expect(said).toEqual([true, false, true, false]);
+});
+
+test("replies under way are counted by project", () => {
+  const flights = inFlight();
+  expect(flights.has(1)).toBe(false);
+  flights.mark(1)(true);
+  flights.mark(1)(true);
+  flights.mark(2)(true);
+  flights.mark(1)(false);
+  expect(flights.has(1)).toBe(true);
+  flights.mark(1)(false);
+  expect(flights.has(1)).toBe(false);
+  expect(flights.has(2)).toBe(true);
+});
+
+test("a reply saved as arriving that no screen is working on is not waited for", async () => {
+  let loads = 0;
+  let waits = 0;
+  const earlier = await loadWhenSettled(
+    () => {
+      loads += 1;
+      return Promise.resolve({
+        turns: [
+          {
+            id: 1,
+            agent: "first",
+            model: "maker/model-one",
+            question: "Hello.",
+            reply: "Half",
+            notes: ["a note"],
+            tokens: null,
+            error: null,
+            done: false,
+          },
+        ],
+        session: { id: "ses_1", agent: "first" },
+      });
+    },
+    3,
+    {
+      show: () => {},
+      wait: () => {
+        waits += 1;
+        return Promise.resolve();
+      },
+      gone: () => false,
+      live: () => false,
+    },
+  );
+
+  expect([loads, waits]).toEqual([1, 0]);
+  const turn = earlier?.turns[0];
+  // It is shown as ended, and marked as not a complete reply.
+  expect(turn).toMatchObject({ reply: "Half", done: true, notes: ["a note"] });
+  expect(turn?.error).toContain("was not saved to its end");
+  expect(earlier?.session).toEqual({ id: "ses_1", agent: "first" });
 });

@@ -68,9 +68,17 @@ export type ChatOptions = {
   saver?: Saver;
   /** The conversation so far, to be shown again and carried on. */
   earlier?: Earlier;
+  /**
+   * Told true when a message has been saved and its reply is under way,
+   * and false when the reply is over, however it ended.
+   */
+  underWay?: (yes: boolean) => void;
   /** The time in milliseconds. Left out, the system's clock. */
   now?: () => number;
 };
+
+/** How many times the end of a reply is saved before giving up. */
+const FINAL_SAVES = 3;
 
 /** While a reply arrives it is saved this often, and again when it ends. */
 const SAVE_EVERY_MS = 500;
@@ -214,8 +222,15 @@ export function createChat(
     };
     const end = async (changes: Partial<Turn>) => {
       change({ ...changes, done: true });
-      save();
-      await saving;
+      // The end is what marks the turn as over in the database, so a
+      // failure to save it is tried again before it is given up.
+      for (let attempt = 0; attempt < FINAL_SAVES; attempt += 1) {
+        save();
+        await saving;
+        if (notSaved === null) {
+          break;
+        }
+      }
       if (notSaved !== null) {
         change({
           notes: [...turn.notes, `This reply could not be saved: ${notSaved}`],
@@ -241,6 +256,7 @@ export function createChat(
       }
     };
 
+    options.underWay?.(true);
     try {
       if (session === null) {
         session = {
@@ -265,6 +281,8 @@ export function createChat(
         reply: problem instanceof ReplyFailed ? problem.partial : turn.reply,
         error: inPlainWords(problem, agent),
       });
+    } finally {
+      options.underWay?.(false);
     }
   }
 
@@ -335,6 +353,7 @@ export function ChatScreen({
   folder,
   saver,
   earlier,
+  underWay,
 }: {
   conversations: Conversations;
   agents: readonly ChatAgent[];
@@ -344,6 +363,8 @@ export function ChatScreen({
   saver?: Saver;
   /** The conversation so far, to be shown again and carried on. */
   earlier?: Earlier;
+  /** Told when a reply is under way and when it is over. */
+  underWay?: (yes: boolean) => void;
 }) {
   const [turns, setTurns] = useState<Turn[]>(earlier?.turns ?? []);
   const [draft, setDraft] = useState("");
@@ -351,8 +372,13 @@ export function ChatScreen({
   const [busy, setBusy] = useState(false);
   const chat = useMemo(
     () =>
-      createChat(conversations, agents, setTurns, { folder, saver, earlier }),
-    [conversations, agents, folder, saver, earlier],
+      createChat(conversations, agents, setTurns, {
+        folder,
+        saver,
+        earlier,
+        underWay,
+      }),
+    [conversations, agents, folder, saver, earlier, underWay],
   );
 
   const send = () => {
