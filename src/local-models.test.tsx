@@ -164,6 +164,8 @@ test("a remote address the user enters is added and its models appear", async ()
   expect(html).toContain("mistral-next:7b");
   // Only a server the user added can be removed.
   expect(html.split("Remove").length - 1).toBe(1);
+  // The UI tests tell a server the user added by this button.
+  expect(html.split('data-action="remove-server"').length - 1).toBe(1);
 
   // It is still there when the servers are asked again, as after a restart.
   await servers.load();
