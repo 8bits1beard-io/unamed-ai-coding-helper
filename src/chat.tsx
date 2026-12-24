@@ -39,6 +39,69 @@ export type Turn = {
   done: boolean;
 };
 
+/** What keeps a conversation, so that it outlives the screen. */
+export type Saver = {
+  /** Saves a message as it is sent. Resolves with the saved turn's name. */
+  begin(turn: {
+    agent: string;
+    model: string;
+    question: string;
+  }): Promise<number>;
+  /** Saves what has come back so far, or how the turn ended. */
+  save(id: number, turn: Turn): Promise<void>;
+  /** Saves which session of the engine the conversation runs in. */
+  session(id: string, agent: string): Promise<void>;
+};
+
+/** A conversation as it was saved. */
+export type Earlier = {
+  turns: Turn[];
+  /** The engine's session it ran in, and the agent that answered last. */
+  session: { id: string; agent: string } | null;
+};
+
+/** Choices for one conversation. */
+export type ChatOptions = {
+  /** The project's folder, where the conversation's session runs. */
+  folder?: string;
+  /** Left out, nothing is saved. */
+  saver?: Saver;
+  /** The conversation so far, to be shown again and carried on. */
+  earlier?: Earlier;
+  /**
+   * Told true when a message has been saved and its reply is under way,
+   * and false when the reply is over, however it ended.
+   */
+  underWay?: (yes: boolean) => void;
+  /** The time in milliseconds. Left out, the system's clock. */
+  now?: () => number;
+};
+
+/** How many times the end of a reply is saved before giving up. */
+const FINAL_SAVES = 3;
+
+/** While a reply arrives it is saved this often, and again when it ends. */
+const SAVE_EVERY_MS = 500;
+
+/** The backend refuses in plain text. Anything else is put into words. */
+function words(problem: unknown): string {
+  if (typeof problem === "string") {
+    return problem;
+  }
+  return problem instanceof Error ? problem.message : String(problem);
+}
+
+/** The tokens every reply in a conversation used, added up. */
+export function usageOf(turns: readonly Turn[]): Tokens | null {
+  let sum: Tokens | null = null;
+  for (const turn of turns) {
+    if (turn.tokens !== null) {
+      sum = add(sum, turn.tokens);
+    }
+  }
+  return sum;
+}
+
 /**
  * How many times the engine may try again after the model fails. Left to
  * itself it tries about a dozen times, which can take minutes (decision
@@ -63,7 +126,7 @@ function inPlainWords(problem: unknown, agent: ChatAgent): string {
       "signed in to that provider. Sign the engine in, then start the app again."
     );
   }
-  return problem instanceof Error ? problem.message : String(problem);
+  return words(problem);
 }
 
 /**
@@ -74,11 +137,18 @@ export function createChat(
   conversations: Conversations,
   agents: readonly ChatAgent[],
   show: (turns: Turn[]) => void,
-  /** The project's folder, where the conversation's session runs. */
-  folder?: string,
+  options: ChatOptions = {},
 ): { send(text: string, agentName: string): Promise<void> } {
-  const turns: Turn[] = [];
-  let session: { id: string; agent: string } | null = null;
+  const { folder, saver } = options;
+  const now = options.now ?? (() => Date.now());
+  const turns: Turn[] = (options.earlier?.turns ?? []).map((turn) => ({
+    ...turn,
+    notes: [...turn.notes],
+  }));
+  let session = options.earlier?.session ?? null;
+  // The session as the saver last took it. When saving it failed, it is
+  // saved again before the next message is asked.
+  let kept = session;
 
   async function send(text: string, agentName: string): Promise<void> {
     const agent = agents.find((known) => known.name === agentName);
@@ -105,9 +175,77 @@ export function createChat(
     turns.push(turn);
     change({});
 
+    // The message is saved before the engine is asked. One that cannot be
+    // saved is not sent: what is on the screen must be in the database.
+    // Under way from before the first save: once the message is in the
+    // database, whoever reads it must find that it is being worked on.
+    options.underWay?.(true);
+    let saved: number | null = null;
+    if (saver !== undefined) {
+      try {
+        saved = await saver.begin({
+          agent: agent.name,
+          model: agent.model,
+          question,
+        });
+      } catch (problem) {
+        change({
+          error: `This message could not be saved, so it was not sent: ${words(problem)}`,
+          done: true,
+        });
+        options.underWay?.(false);
+        return;
+      }
+    }
+    // Saves go one after another, so the last one is the one that stays.
+    let saving: Promise<void> = Promise.resolve();
+    let lastSave = now();
+    let notSaved: string | null = null;
+    const save = () => {
+      if (saver === undefined || saved === null) {
+        return;
+      }
+      const id = saved;
+      const copy = { ...turn, notes: [...turn.notes] };
+      saving = saving
+        .then(() => saver.save(id, copy))
+        .then(
+          () => {
+            notSaved = null;
+          },
+          (problem: unknown) => {
+            notSaved = words(problem);
+          },
+        );
+    };
+    const saveNowAndThen = () => {
+      if (now() - lastSave >= SAVE_EVERY_MS) {
+        lastSave = now();
+        save();
+      }
+    };
+    const end = async (changes: Partial<Turn>) => {
+      change({ ...changes, done: true });
+      // The end is what marks the turn as over in the database, so a
+      // failure to save it is tried again before it is given up.
+      for (let attempt = 0; attempt < FINAL_SAVES; attempt += 1) {
+        save();
+        await saving;
+        if (notSaved === null) {
+          break;
+        }
+      }
+      if (notSaved !== null) {
+        change({
+          notes: [...turn.notes, `This reply could not be saved: ${notSaved}`],
+        });
+      }
+    };
+
     const take = (event: ReplyEvent) => {
       if (event.type === "piece") {
         change({ reply: turn.reply + event.text });
+        saveNowAndThen();
       } else if (event.type === "retry") {
         // The pieces so far belong to an attempt that failed.
         change({
@@ -130,18 +268,24 @@ export function createChat(
         };
       } else if (session.agent !== agent.name) {
         await conversations.switchAgent(session.id, agent.name);
-        session.agent = agent.name;
+        session = { id: session.id, agent: agent.name };
+      }
+      // Nothing is asked in a session the app could not find again.
+      if (kept?.id !== session.id || kept.agent !== session.agent) {
+        await saver?.session(session.id, session.agent);
+        kept = session;
       }
       const reply = await conversations.ask(session.id, question, take, {
         retries: RETRIES,
       });
-      change({ reply, tokens, done: true });
+      await end({ reply, tokens });
     } catch (problem) {
-      change({
+      await end({
         reply: problem instanceof ReplyFailed ? problem.partial : turn.reply,
         error: inPlainWords(problem, agent),
-        done: true,
       });
+    } finally {
+      options.underWay?.(false);
     }
   }
 
@@ -192,24 +336,52 @@ export function Turns({ turns }: { turns: readonly Turn[] }) {
   );
 }
 
+/** What the project's replies have used so far. */
+export function Usage({ turns }: { turns: readonly Turn[] }) {
+  const usage = usageOf(turns);
+  if (usage === null) {
+    return null;
+  }
+  return (
+    <p data-part="usage">
+      Tokens used in this project: {usage.input} in, {usage.output} out
+    </p>
+  );
+}
+
 /** The screen. */
 export function ChatScreen({
   conversations,
   agents,
   folder,
+  saver,
+  earlier,
+  underWay,
 }: {
   conversations: Conversations;
   agents: readonly ChatAgent[];
   /** The project's folder, where the conversation's session runs. */
   folder?: string;
+  /** Left out, nothing is saved. */
+  saver?: Saver;
+  /** The conversation so far, to be shown again and carried on. */
+  earlier?: Earlier;
+  /** Told when a reply is under way and when it is over. */
+  underWay?: (yes: boolean) => void;
 }) {
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const [turns, setTurns] = useState<Turn[]>(earlier?.turns ?? []);
   const [draft, setDraft] = useState("");
   const [chosen, setChosen] = useState(agents[0]?.name ?? "");
   const [busy, setBusy] = useState(false);
   const chat = useMemo(
-    () => createChat(conversations, agents, setTurns, folder),
-    [conversations, agents, folder],
+    () =>
+      createChat(conversations, agents, setTurns, {
+        folder,
+        saver,
+        earlier,
+        underWay,
+      }),
+    [conversations, agents, folder, saver, earlier, underWay],
   );
 
   const send = () => {
@@ -225,6 +397,7 @@ export function ChatScreen({
   return (
     <section>
       <Turns turns={turns} />
+      <Usage turns={turns} />
       <fieldset>
         <legend>Agent</legend>
         {agents.map((agent) => (

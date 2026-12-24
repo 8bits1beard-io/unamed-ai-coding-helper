@@ -3,7 +3,13 @@
 // Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
 
 import { useEffect, useMemo, useState } from "react";
-import { type ChatAgent, ChatScreen } from "./chat";
+import {
+  type ChatAgent,
+  ChatScreen,
+  type Earlier,
+  type Turn,
+  Turns,
+} from "./chat";
 import { connectToEngine } from "./conversation";
 import { EngineNotice, type EngineStatus, watchEngine } from "./engine";
 import {
@@ -17,6 +23,10 @@ import {
   type ProjectsView,
   Sidebar,
 } from "./projects";
+import { inFlight, loadWhenSettled, saverFor } from "./saving";
+
+/** The replies this window is working on, by project. */
+const FLIGHTS = inFlight();
 import { readStorage, type Storage, StorageNotice } from "./storage";
 
 /**
@@ -27,6 +37,17 @@ function Chat({ project }: { project: Project }) {
   const call = useMemo(() => backendCall(), []);
   const [agents, setAgents] = useState<ChatAgent[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // The project's conversation as it was saved. Nothing can be typed
+  // until it has been read, so that nothing is added to a part of it.
+  const [earlier, setEarlier] = useState<Earlier | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  // A reply that was still arriving when the project was opened again.
+  const [arriving, setArriving] = useState<Turn[] | null>(null);
+  const saver = useMemo(
+    () => (call === null ? undefined : saverFor(call, project.id)),
+    [call, project.id],
+  );
+  const underWay = useMemo(() => FLIGHTS.mark(project.id), [project.id]);
   const conversations = useMemo(
     () =>
       call === null
@@ -55,15 +76,49 @@ function Chat({ project }: { project: Project }) {
         }
       },
     );
+    loadWhenSettled(call, project.id, {
+      show: setArriving,
+      wait: () => new Promise((resolve) => setTimeout(resolve, 500)),
+      gone: () => gone,
+      live: () => FLIGHTS.has(project.id),
+    }).then(
+      (saved) => {
+        if (saved !== null) {
+          setEarlier(saved);
+        }
+      },
+      (reason: unknown) => {
+        if (!gone) {
+          setUnread(typeof reason === "string" ? reason : String(reason));
+        }
+      },
+    );
     return () => {
       gone = true;
     };
-  }, [call]);
+  }, [call, project.id]);
 
+  if (unread !== null) {
+    return (
+      <p role="alert">
+        The app could not read this project&apos;s conversation: {unread}
+      </p>
+    );
+  }
   if (problem !== null) {
     return <p role="alert">The app could not list its agents: {problem}</p>;
   }
-  if (conversations === null || agents === null) {
+  if (earlier === null && arriving !== null) {
+    return (
+      <section>
+        <Turns turns={arriving} />
+        <p data-part="still-arriving">
+          This reply is still arriving. You can write again when it has ended.
+        </p>
+      </section>
+    );
+  }
+  if (conversations === null || agents === null || earlier === null) {
     return null;
   }
   if (agents.length === 0) {
@@ -74,6 +129,9 @@ function Chat({ project }: { project: Project }) {
       conversations={conversations}
       agents={agents}
       folder={project.folder}
+      saver={saver}
+      earlier={earlier}
+      underWay={underWay}
     />
   );
 }

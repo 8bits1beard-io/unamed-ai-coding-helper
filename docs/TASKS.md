@@ -58,7 +58,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - With the real engine and the stand-in: a session opened for a project runs in that project's folder.
   - UI test, in the GitHub runs: add two projects, see both in the sidebar, open each.
 - Checks: the tests pass on both systems.
-- Status: done in its pull request (D54)
+- Status: done, pull request 31 (D54). Codex reviewed with no findings.
 
 ### T0.3-04 Saving as you go, and projects that share nothing
 
@@ -69,7 +69,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - A message is in the database before its reply has finished.
   - A reply that failed is saved as failed, with what had arrived marked as not a complete reply.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: done in its pull request (D55)
 
 ### T0.3-05 Pick up where you left off
 

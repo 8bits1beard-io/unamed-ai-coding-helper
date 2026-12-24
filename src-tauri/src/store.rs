@@ -39,6 +39,32 @@ const STEPS: &[Step] = &[
         name TEXT NOT NULL CHECK (length(trim(name)) > 0),
         folder TEXT NOT NULL UNIQUE CHECK (length(folder) > 0)
     ) STRICT;",
+    // 3: conversations. A turn is one message and what came back; a
+    // project's turns are its conversation. A project's session is the
+    // engine's session its conversation runs in.
+    "CREATE TABLE turns (
+        id INTEGER PRIMARY KEY,
+        project INTEGER NOT NULL REFERENCES projects (id),
+        agent TEXT NOT NULL,
+        model TEXT NOT NULL,
+        question TEXT NOT NULL,
+        reply TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '[]',
+        state TEXT NOT NULL DEFAULT 'arriving'
+            CHECK (state IN ('arriving', 'done', 'failed')),
+        error TEXT,
+        tokens_input INTEGER,
+        tokens_output INTEGER,
+        tokens_reasoning INTEGER,
+        tokens_cache_read INTEGER,
+        tokens_cache_write INTEGER
+    ) STRICT;
+    CREATE INDEX turns_by_project ON turns (project, id);
+    CREATE TABLE sessions (
+        project INTEGER PRIMARY KEY REFERENCES projects (id),
+        session TEXT NOT NULL,
+        agent TEXT NOT NULL
+    ) STRICT;",
 ];
 
 /// The app's database, open.

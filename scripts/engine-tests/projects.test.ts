@@ -18,6 +18,7 @@ import {
 } from "../test-support/stand-in-model.ts";
 import { startTestEngine } from "../test-support/test-engine.ts";
 import { connectToEngine } from "../../src/conversation.ts";
+import { readRecord } from "../../src/record.ts";
 
 const cleanUps: Array<() => Promise<void> | void> = [];
 
@@ -85,4 +86,72 @@ test("each project's session runs in its own folder, and the model is told of th
   expect(told("alpha")).not.toContain("notes-project");
   expect(told("beta")).toContain(written(notes));
   expect(told("beta")).not.toContain("website-project");
+}, 120_000);
+
+test("a message sent in one project is not in the other project's record in the engine", async () => {
+  const place = realpathSync(mkdtempSync(join(tmpdir(), "projects-test-")));
+  cleanUps.push(() =>
+    rmSync(place, { recursive: true, force: true, maxRetries: 5 }),
+  );
+  const website = join(place, "website-project");
+  const notes = join(place, "notes-project");
+  mkdirSync(website);
+  mkdirSync(notes);
+
+  const standIn = await startStandIn();
+  cleanUps.push(() => standIn.stop());
+  const engine = await startTestEngine(
+    place,
+    engineSettingsFor(standIn.url, STAND_IN_AGENTS),
+  );
+  cleanUps.push(() => engine.stop());
+  const access = {
+    baseUrl: engine.baseUrl,
+    headers: { authorization: engine.authorization },
+  };
+  const connection = connectToEngine(access);
+  const client = OpenCode.make(access);
+
+  const inWebsite = await connection.startAgentSession("first", website);
+  const inNotes = await connection.startAgentSession("second", notes);
+  await connection.ask(
+    inWebsite,
+    "A question about the website only.",
+    () => {},
+  );
+  await connection.ask(inNotes, "A question about the notes only.", () => {});
+
+  // Everything the engine keeps for each session, as text.
+  const kept = async (sessionID: string) =>
+    JSON.stringify(await client.message.list({ sessionID, limit: 100 }));
+  const ofWebsite = await kept(inWebsite);
+  const ofNotes = await kept(inNotes);
+  expect(ofWebsite).toContain("about the website only");
+  expect(ofWebsite).not.toContain("about the notes only");
+  expect(ofNotes).toContain("about the notes only");
+  expect(ofNotes).not.toContain("about the website only");
+
+  // Usage: each session's steps are its own agent's, and no step is in both.
+  const website1 = await readRecord(access, inWebsite);
+  const notes1 = await readRecord(access, inNotes);
+  expect(website1.steps.length).toBeGreaterThan(0);
+  expect(notes1.steps.length).toBeGreaterThan(0);
+  expect(new Set(website1.steps.map((step) => step.agent))).toEqual(
+    new Set(["first"]),
+  );
+  expect(new Set(notes1.steps.map((step) => step.agent))).toEqual(
+    new Set(["second"]),
+  );
+  const shared = website1.steps.filter((step) =>
+    notes1.steps.some((other) => other.id === step.id),
+  );
+  expect(shared).toEqual([]);
+
+  // Asking more in one project leaves the other's total as it was.
+  await connection.ask(inWebsite, "Another for the website.", () => {});
+  const notes2 = await readRecord(access, inNotes);
+  expect(notes2.total).toEqual(notes1.total);
+  expect(notes2.steps.map((step) => step.id)).toEqual(
+    notes1.steps.map((step) => step.id),
+  );
 }, 120_000);

@@ -271,7 +271,9 @@ test("the conversation's session is opened in the project's folder", async () =>
     opened.push(folder);
     return Promise.resolve("ses_1");
   };
-  const chat = createChat(conversations, agents, () => {}, "/home/me/website");
+  const chat = createChat(conversations, agents, () => {}, {
+    folder: "/home/me/website",
+  });
 
   await chat.send("Hello.", "first");
 
