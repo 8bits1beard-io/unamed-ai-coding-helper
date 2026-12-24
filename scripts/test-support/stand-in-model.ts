@@ -47,7 +47,7 @@ export type StandIn = {
   /** The address to give the engine as the provider's base address. */
   url: string;
   /** Every chat request received so far, in order. */
-  requests: { model: string; body: string }[];
+  requests: { model: string; body: string; asked?: string }[];
   /** How many requests were refused for not carrying the key. */
   refused: number;
   /** Stops it and frees its port. */
@@ -78,6 +78,12 @@ export type StandInOptions = {
    * not carry it is refused. Left out, no key is asked for.
    */
   key?: string;
+  /**
+   * Other names the two models answer to, as a local server's models
+   * have names of their own: each name is answered as "alpha" or "beta"
+   * would be.
+   */
+  aliases?: Record<string, StandInModel>;
 };
 
 /**
@@ -121,6 +127,10 @@ export function startStandIn(options: StandInOptions = {}): Promise<StandIn> {
 
       const isChat =
         request.method === "POST" && request.url === "/v1/chat/completions";
+      const asked = model;
+      if (typeof model === "string" && options.aliases?.[model] !== undefined) {
+        model = options.aliases[model];
+      }
       if (!isChat || !isModel(model)) {
         response.writeHead(404, { "content-type": "application/json" });
         response.end(
@@ -145,7 +155,7 @@ export function startStandIn(options: StandInOptions = {}): Promise<StandIn> {
         );
         return;
       }
-      requests.push({ model, body });
+      requests.push({ model, body, asked: String(asked) });
 
       const { pieces, tokens } = STAND_IN_MODELS[model];
       const base = {

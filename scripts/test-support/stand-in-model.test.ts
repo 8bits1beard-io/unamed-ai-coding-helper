@@ -246,6 +246,23 @@ test("the stand-in can ask for a key, and refuses a request without it", async (
   expect(started.refused).toBe(3);
 });
 
+test("the stand-in can answer to other names, as a local server's models have their own", async () => {
+  const started = await startStandIn({
+    aliases: { "stand-in-llama:latest": "beta" },
+  });
+  standIns.push(started);
+
+  const response = await ask(started.url, "stand-in-llama:latest");
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain(STAND_IN_MODELS.beta.pieces[0]);
+  expect(started.requests[0]).toMatchObject({
+    model: "beta",
+    asked: "stand-in-llama:latest",
+  });
+  // A name it was not given is still refused.
+  expect((await ask(started.url, "another:latest")).status).toBe(404);
+});
+
 test("the stand-in asks for no key unless it is told to", async () => {
   const started = await standIn();
 

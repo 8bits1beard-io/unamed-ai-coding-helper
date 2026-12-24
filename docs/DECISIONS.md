@@ -697,3 +697,11 @@ Made by the agent under Joshua's standing rules and listed for his review.
 - **The "how to get it" step** is Anthropic's own installer command for the system the app runs on, copied from `code.claude.com/docs/en/setup` on 2026-12-24, with that page named beside it. The app shows it as text and runs nothing.
 - **The interface is told whether, not where.** The command returns two things: installed or not, and the system.
 - **Tests.** Backend: a pretend home folder and search path, with the program present in each place, absent, a folder of the same name, a longer name. Screen: both cases, and that nothing on it could take a login. The real app in the GitHub runs: no field or button in the section; and, where the runner has no Claude Code, the spec's test as written. Whether GitHub's runners have Claude Code was not known when this was written, so that test reads which case it is in and says so.
+
+## D63. The live model list, begun with local models (2026-12-24, task T0.4-04)
+
+Made by the agent under Joshua's standing rules and listed for his review. The task is not finished; this entry grows with it.
+
+- **Found with the real engine** (`scripts/engine-tests/local-models.test.ts`): the engine uses a model of a local server when its settings name a provider at the server's OpenAI-compatible address (`<server>/v1`, which Ollama and LM Studio both serve) and name the model, with nothing else said about it: no price, no limits. The model's own name goes through unchanged, with a tag (`name:latest`), a maker (`maker/name`) or an `@`. So the app can write a model into the settings knowing only the name the server listed.
+- **The plan for the local half.** A model is chosen for each of the two agents from the lists the servers gave (D61). The choice is kept in the database. The engine's settings are written from it before each start, and the engine is started again when it changes; a project's session survives that (D56). Until a choice is made, an agent keeps the model it has today. The two fixed model names leave the code when OpenAI's models can be listed after a sign-in (T0.4-06), which is when the spec's test "no model name in the code" can hold.
+- **The half that needs a key** waits with T0.4-02 (D60).
