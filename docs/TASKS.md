@@ -51,7 +51,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - The key is not in the engine's settings file, in the interface's memory after the save, or in any message the backend returns.
   - UI test, in the GitHub runs: paste a key for the stand-in provider and get a reply.
 - Checks: the tests pass on both systems.
-- Status: waiting on Joshua (D60). Done so far: the stand-in can ask for a key, and an engine test shows what the engine can do. How a key reaches the engine is his to decide.
+- Status: open again. Joshua chose on 2026-12-24: the key never enters the engine; the app adds it on the way to the provider (D60, option 1). The trial with the key in the engine's environment stays as a record and is not used by the app.
 
 ### T0.4-03 Other providers
 
@@ -62,7 +62,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - The endpoint is still there after a restart, and its key is in no file.
   - An address that is not `http` or `https`, or has a name and password inside it, is refused.
 - Checks: the tests pass on both systems.
-- Status: waiting on Joshua, with T0.4-02 (D60): an endpoint has a key.
+- Status: open (it waited for D60, answered on 2026-12-24).
 
 ### T0.4-04 The live model list
 
@@ -73,7 +73,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - No model name is written in the app's code or settings outside tests (a source check).
   - A provider that is down gives an error for itself and does not empty the list of another.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: the local half is done in its pull request (D63): a model listed by Ollama or LM Studio can be chosen for an agent. The half for providers with a key waits on Joshua (D60), and the two fixed model names leave the code with T0.4-06.
 
 ### T0.4-05 Local models
 
@@ -96,7 +96,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - A sign-in that is cancelled or fails leaves the app as it was and says why.
   - Nothing the sign-in gives is returned to the interface or written to a log.
 - Checks: the tests pass on both systems. Joshua's own sign-in with his plan is a hand check and holds up nothing (standing rule 4).
-- Status: open
+- Status: open. The engine offers the sign-in with or without its fetched list (D64, corrected). The fetch is on in the app since 2026-12-24.
 
 ### T0.4-07 Claude plan
 

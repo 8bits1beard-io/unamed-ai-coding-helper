@@ -27,9 +27,23 @@ export type Server = {
   problem: string | null;
 };
 
+/** A model the user chose for an agent, as the backend keeps it. */
+export type Choice = {
+  agent: string;
+  kind: Server["kind"];
+  address: string;
+  model: string;
+};
+
 /** What the screen shows. */
 export type ServersView = {
   servers: Server[];
+  /** The agents a model can be chosen for. None until they are read. */
+  agents: string[];
+  /** The model chosen for each agent that has one. */
+  choices: Choice[];
+  /** Whether a choice is being made, which starts the engine again. */
+  choosing: boolean;
   /** Whether the servers were asked at least once. */
   loaded: boolean;
   /** Whether they are being asked now. */
@@ -52,7 +66,27 @@ function words(problem: unknown): string {
 export function createServers(
   call: BackendCall,
   show: (view: ServersView) => void,
+  {
+    restarted = () => {},
+    busy = () => false,
+  }: {
+    /** Called when a choice made the backend start the engine again. */
+    restarted?: () => void;
+    /** Whether a reply is arriving somewhere in this window. */
+    busy?: () => boolean;
+  } = {},
 ): {
+  /** Reads the agents and the model chosen for each. */
+  readChoices(): Promise<void>;
+  /**
+   * Chooses a server's model for an agent, or with no server gives the
+   * agent its own model back. The engine starts again with the change.
+   */
+  choose(
+    agent: string,
+    server: Server | null,
+    model: string | null,
+  ): Promise<void>;
   /** Asks every server for its models, again each time it is called. */
   load(): Promise<void>;
   /** Adds the server at a typed address. Says whether it was added. */
@@ -62,6 +96,9 @@ export function createServers(
 } {
   let view: ServersView = {
     servers: [],
+    agents: [],
+    choices: [],
+    choosing: false,
     loaded: false,
     looking: false,
     adding: false,
@@ -72,11 +109,71 @@ export function createServers(
     show(view);
   };
 
+  // What the user added and removed, in order. The servers take a while
+  // to answer, and their answer is what was saved when the asking began:
+  // whatever the user did since is done to it again.
+  const done: (
+    { added: Server; removed?: never } | { removed: number; added?: never }
+  )[] = [];
+  const withWhatWasDoneSince = (servers: Server[], since: number) =>
+    done
+      .slice(since)
+      .reduce(
+        (now, change) =>
+          change.added !== undefined
+            ? now.some((server) => server.id === change.added.id)
+              ? now
+              : [...now, change.added]
+            : now.filter((server) => server.id !== change.removed),
+        servers,
+      );
+
+  const readChoices = async () => {
+    const found = (await call("model_choices")) as {
+      agents: string[];
+      choices: Choice[];
+    };
+    set({ agents: found.agents, choices: found.choices });
+  };
+
   return {
+    async readChoices() {
+      try {
+        await readChoices();
+      } catch (problem) {
+        set({ problem: words(problem) });
+      }
+    },
+    async choose(agent, server, model) {
+      if (busy()) {
+        set({
+          problem:
+            "A reply is still arriving. Change the model when it has ended.",
+        });
+        return;
+      }
+      set({ choosing: true });
+      try {
+        await call("agent_model_choose", {
+          agent,
+          chosen:
+            server === null || model === null ? null : [server.address, model],
+        });
+        restarted();
+        await readChoices();
+        set({ choosing: false, problem: null });
+      } catch (problem) {
+        set({ choosing: false, problem: words(problem) });
+      }
+    },
     async load() {
       set({ looking: true });
       try {
-        const servers = (await call("local_servers")) as Server[];
+        const since = done.length;
+        const servers = withWhatWasDoneSince(
+          (await call("local_servers")) as Server[],
+          since,
+        );
         set({ servers, loaded: true, looking: false, problem: null });
       } catch (problem) {
         set({ loaded: true, looking: false, problem: words(problem) });
@@ -89,6 +186,7 @@ export function createServers(
       set({ adding: true });
       try {
         const added = (await call("local_server_add", { address })) as Server;
+        done.push({ added });
         set({
           servers: [...view.servers, added],
           adding: false,
@@ -103,6 +201,7 @@ export function createServers(
     async remove(id) {
       try {
         await call("local_server_remove", { id });
+        done.push({ removed: id });
         set({
           servers: view.servers.filter((server) => server.id !== id),
           problem: null,
@@ -134,11 +233,17 @@ export function LocalModels({
   onAdd,
   onRemove,
   onLook,
+  onChoose = () => {},
 }: {
   view: ServersView;
   onAdd: (address: string) => Promise<boolean>;
   onRemove: (id: number) => void;
   onLook: () => void;
+  onChoose?: (
+    agent: string,
+    server: Server | null,
+    model: string | null,
+  ) => void;
 }) {
   const [address, setAddress] = useState("");
 
@@ -169,6 +274,7 @@ export function LocalModels({
                       {" "}
                       <button
                         type="button"
+                        data-action="remove-server"
                         onClick={() => onRemove(server.id as number)}
                       >
                         Remove
@@ -179,7 +285,30 @@ export function LocalModels({
                 {state === null ? (
                   <ul data-part="models">
                     {server.models.map((model) => (
-                      <li key={model}>{model}</li>
+                      <li key={model}>
+                        <span data-part="model-name">{model}</span>
+                        {view.agents.map((agent) => (
+                          <button
+                            key={agent}
+                            type="button"
+                            data-action="use-model"
+                            data-agent={agent}
+                            data-model={model}
+                            onClick={() => onChoose(agent, server, model)}
+                            disabled={
+                              view.choosing ||
+                              view.choices.some(
+                                (choice) =>
+                                  choice.agent === agent &&
+                                  choice.address === server.address &&
+                                  choice.model === model,
+                              )
+                            }
+                          >
+                            {`Use for ${agent}`}
+                          </button>
+                        ))}
+                      </li>
                     ))}
                   </ul>
                 ) : (
@@ -190,6 +319,29 @@ export function LocalModels({
           })}
         </ul>
       )}
+      {view.choices.length === 0 ? null : (
+        <ul data-part="choices">
+          {view.choices.map((choice) => (
+            <li key={choice.agent} data-agent={choice.agent}>
+              {`${choice.agent} uses ${choice.model} from ${choice.kind === "ollama" ? "Ollama" : "LM Studio"} at ${choice.address}. `}
+              <button
+                type="button"
+                data-action="own-model"
+                data-agent={choice.agent}
+                onClick={() => onChoose(choice.agent, null, null)}
+                disabled={view.choosing}
+              >
+                Use its own model again
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {view.choosing ? (
+        <p data-part="choosing">
+          The engine is starting again with the new model.
+        </p>
+      ) : null}
       <button type="button" onClick={onLook} disabled={view.looking}>
         Look again
       </button>

@@ -41,6 +41,16 @@ const ENGINE_USER: &str = "opencode";
 /// How long the app waits for a freshly started engine to answer.
 const START_LIMIT: Duration = Duration::from_secs(60);
 
+/// How many ports the app offers the engine before it gives up.
+const PORT_TRIES: usize = 3;
+
+/// An engine that ended sooner than this never got going: the sign of a
+/// port that was taken. One that took longer is not tried again.
+const ENDED_AT_ONCE: Duration = Duration::from_secs(10);
+
+/// What the app says when the engine ended without giving its password.
+const DID_NOT_START: &str = "the engine did not start, or did not protect itself with a password";
+
 /// How long one request to the engine may take.
 const REQUEST_LIMIT: Duration = Duration::from_secs(10);
 
@@ -93,6 +103,28 @@ pub struct EngineSettings {
     /// test can point the engine at a model on this machine. The app
     /// leaves this empty.
     pub test_provider: Option<serde_json::Value>,
+    /// The servers on the user's own machines whose models the agents
+    /// use, because the user chose them (see models.rs).
+    pub local_providers: Vec<LocalProvider>,
+    /// Whether the engine may fetch its makers' public list of providers
+    /// and models when it starts (decision D64). The app says yes. Tests
+    /// say no, so that no test reaches the network.
+    pub fetch_catalogue: bool,
+}
+
+/// A model server on the user's own machines, as the engine is told of
+/// it: an OpenAI-compatible provider with the models that are in use,
+/// each by its name and nothing more. It takes no key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalProvider {
+    /// The engine's name for the provider.
+    pub id: String,
+    /// The name a person reads.
+    pub name: String,
+    /// The address of the server's OpenAI-compatible interface.
+    pub base: String,
+    /// The models in use, by the names the server gave them.
+    pub models: Vec<String>,
 }
 
 /// An agent the app writes into the engine's settings.
@@ -141,6 +173,8 @@ impl EngineSettings {
             pretend_user_home: None,
             agents: app_agents(),
             test_provider: None,
+            local_providers: Vec::new(),
+            fetch_catalogue: true,
         })
     }
 }
@@ -164,14 +198,10 @@ const SETTINGS_KEPT_FROM_THE_ENGINE: [&str; 2] = ["OPENCODE_SERVER_PASSWORD", "O
 /// Everything the engine is told through its environment. No secret is
 /// among it: other programs can read a program's environment, and the
 /// engine hands its own environment to every command it runs.
-fn engine_environment(home: &Path) -> Vec<(&'static str, OsString)> {
+fn engine_environment(home: &Path, fetch_catalogue: bool) -> Vec<(&'static str, OsString)> {
     let mut settings: Vec<(&'static str, OsString)> = vec![
         // The engine version is pinned. It must not replace itself.
         ("OPENCODE_DISABLE_AUTOUPDATE", "1".into()),
-        // Left alone, the engine fetches a model list from models.opencode.ai
-        // every time it starts. The app reaches the network only where the
-        // user chose it, so that is off (decision D40).
-        ("OPENCODE_DISABLE_MODELS_FETCH", "1".into()),
         // Left alone, the engine offers models hosted by its makers, which
         // need no key. A prompt sent to one goes to their servers. The app
         // offers only the providers the user set up.
@@ -183,6 +213,14 @@ fn engine_environment(home: &Path) -> Vec<(&'static str, OsString)> {
         ("OPENCODE_DISABLE_CLAUDE_CODE_PROMPT", "1".into()),
         ("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS", "1".into()),
     ];
+    if !fetch_catalogue {
+        // Left alone, the engine fetches its makers' public list of
+        // providers and models from models.opencode.ai when it starts: one
+        // request that carries the engine's version and nothing about the
+        // user (seen on 2026-12-24, decision D64). The app lets it. Tests
+        // do not.
+        settings.push(("OPENCODE_DISABLE_MODELS_FETCH", "1".into()));
+    }
     for (name, folder) in engine_folders(home) {
         settings.push((name, folder.into()));
     }
@@ -228,7 +266,18 @@ pub fn with_test_models(
         agent.model = model.to_owned();
     }
     settings.test_provider = Some(asked["provider"].clone());
+    // A test of the real app stays off the network.
+    settings.fetch_catalogue = false;
     Ok(settings)
+}
+
+/// Whether a model, written "provider/model", can go into the settings
+/// file as it is. The provider is plain. The model may also have a tag
+/// after a colon or a variant after an at sign, as servers name them.
+fn is_a_model(text: &str) -> bool {
+    text.split_once('/').is_some_and(|(provider, model)| {
+        is_plain(provider) && !provider.contains('/') && crate::models::is_a_model(model)
+    })
 }
 
 /// Whether a name or a model can go into the settings file as it is:
@@ -252,7 +301,18 @@ pub fn engine_settings(
     agents: &[AgentSetting],
     test_provider: Option<&serde_json::Value>,
 ) -> Result<String, String> {
-    if agents.is_empty() && test_provider.is_none() {
+    engine_settings_with(agents, &[], test_provider)
+}
+
+/// As `engine_settings`, with the servers on the user's own machines
+/// that the agents use. Each is written under `provider` with its
+/// address and the names of its models. No rule is changed by it.
+pub fn engine_settings_with(
+    agents: &[AgentSetting],
+    local: &[LocalProvider],
+    test_provider: Option<&serde_json::Value>,
+) -> Result<String, String> {
+    if agents.is_empty() && test_provider.is_none() && local.is_empty() {
         return Ok(ENGINE_SETTINGS.to_owned());
     }
     let mut settings: serde_json::Value = serde_json::from_str(ENGINE_SETTINGS)
@@ -260,7 +320,7 @@ pub fn engine_settings(
     let ask = settings["permissions"].clone();
     let mut written = serde_json::Map::new();
     for agent in agents {
-        if !is_plain(&agent.name) || !is_plain(&agent.model) || !agent.model.contains('/') {
+        if !is_plain(&agent.name) || !is_a_model(&agent.model) {
             return Err(format!(
                 "the agent \"{}\" has a name or a model the app will not write",
                 agent.name
@@ -285,13 +345,45 @@ pub fn engine_settings(
     if let Some(provider) = test_provider {
         settings["provider"] = provider.clone();
     }
+    for server in local {
+        let known = is_plain(&server.id)
+            && !server.id.contains('/')
+            && server.base.starts_with("http://")
+            && !server.base.chars().any(|c| c.is_control() || c == '"')
+            && server
+                .models
+                .iter()
+                .all(|model| crate::models::is_a_model(model));
+        if !known {
+            return Err(format!(
+                "the model server \"{}\" has a name, an address or a model the app will not write",
+                server.id
+            ));
+        }
+        let models: serde_json::Map<String, serde_json::Value> = server
+            .models
+            .iter()
+            .map(|model| (model.clone(), serde_json::json!({})))
+            .collect();
+        settings["provider"][&server.id] = serde_json::json!({
+            "npm": "@ai-sdk/openai-compatible",
+            "name": server.name,
+            // A local server asks for no key. The engine wants one present.
+            "options": { "baseURL": server.base, "apiKey": "none" },
+            "models": models,
+        });
+    }
     Ok(settings.to_string())
 }
 
 /// Writes the engine's settings file, replacing whatever was there.
 fn write_engine_settings(settings: &EngineSettings) -> Result<(), String> {
     let home = &settings.home;
-    let text = engine_settings(&settings.agents, settings.test_provider.as_ref())?;
+    let text = engine_settings_with(
+        &settings.agents,
+        &settings.local_providers,
+        settings.test_provider.as_ref(),
+    )?;
     let file = settings_file(home);
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)
@@ -363,6 +455,7 @@ pub fn start_supervisor(settings: &EngineSettings, port: u16) -> Result<(Child, 
         .arg(&settings.program)
         .arg(&settings.home)
         .arg(port.to_string())
+        .arg(catalogue_word(settings.fetch_catalogue))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -394,9 +487,7 @@ pub fn start_supervisor(settings: &EngineSettings, port: u16) -> Result<(Child, 
     let password = line.trim_end();
     if password.is_empty() {
         stop_supervisor(&mut supervisor);
-        return Err(
-            "the engine did not start, or did not protect itself with a password".to_owned(),
-        );
+        return Err(DID_NOT_START.to_owned());
     }
     Ok((supervisor, Secret::new(password.to_owned())))
 }
@@ -425,22 +516,42 @@ pub fn run_as_supervisor_if_asked() -> bool {
         return false;
     }
     let code = match arguments.as_slice() {
-        [_, program, home, port] => supervise(Path::new(program), Path::new(home), port),
+        [_, program, home, port, catalogue] => match catalogue_from(catalogue) {
+            Some(fetch) => supervise(Path::new(program), Path::new(home), port, fetch),
+            None => 2,
+        },
         _ => 2,
     };
     std::process::exit(code);
 }
 
+/// How the app tells its supervisor whether the engine may fetch its
+/// makers' list of models.
+fn catalogue_word(fetch: bool) -> &'static str {
+    if fetch {
+        "fetch-the-model-list"
+    } else {
+        "keep-the-model-list"
+    }
+}
+
+/// The supervisor's reading of that word. Anything else is refused.
+fn catalogue_from(word: &OsString) -> Option<bool> {
+    [true, false]
+        .into_iter()
+        .find(|fetch| word.as_os_str() == catalogue_word(*fetch))
+}
+
 /// The supervisor's whole job: start the engine, pass its password to the
 /// app, wait for the line from the app to close, stop the engine. Apart
 /// from that one line to the app it prints nothing.
-fn supervise(program: &Path, home: &Path, port: &OsString) -> i32 {
+fn supervise(program: &Path, home: &Path, port: &OsString, fetch_catalogue: bool) -> i32 {
     let mut command = Command::new(program);
     command
         .args(["serve", "--hostname", "127.0.0.1", "--port"])
         .arg(port)
         .current_dir(working_folder(home))
-        .envs(engine_environment(home))
+        .envs(engine_environment(home, fetch_catalogue))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -845,7 +956,29 @@ impl Engine {
     /// Starts the engine and waits until it answers. An engine that is not
     /// exactly the pinned version is stopped and refused (feature F-ENG-3).
     pub fn start(settings: &EngineSettings) -> Result<Self, String> {
-        Self::start_expecting(settings, free_port()?, ENGINE_VERSION)
+        Self::start_on_first_of(settings, std::iter::repeat_with(free_port).take(PORT_TRIES))
+    }
+
+    /// Starts the engine on the first of these ports it can take. Between
+    /// the app finding a port free and the engine taking it, another
+    /// program can take it; the engine then ends at once, and the next port
+    /// is tried. Any other trouble, a wrong version among them, is reported
+    /// as it is and nothing is tried again.
+    pub fn start_on_first_of(
+        settings: &EngineSettings,
+        ports: impl IntoIterator<Item = Result<u16, String>>,
+    ) -> Result<Self, String> {
+        let mut last = Err("no port was offered for the engine".to_owned());
+        for port in ports {
+            let began = Instant::now();
+            last = Self::start_expecting(settings, port?, ENGINE_VERSION);
+            let ended_at_once = began.elapsed() < ENDED_AT_ONCE;
+            match &last {
+                Err(problem) if ended_at_once && problem == DID_NOT_START => {}
+                _ => break,
+            }
+        }
+        last
     }
 
     /// The same, on a given port and against a given version. The app always
@@ -1045,36 +1178,63 @@ mod tests {
     }
 
     #[test]
-    fn the_engine_is_told_not_to_reach_the_network_by_itself() {
-        let settings = engine_environment(Path::new("home"));
-        let value_of = |name: &str| {
-            settings
-                .iter()
-                .find(|(key, _)| *key == name)
-                .map(|(_, value)| value.to_string_lossy().into_owned())
-        };
+    fn the_engine_reaches_the_network_by_itself_only_for_its_makers_list() {
+        for fetch in [true, false] {
+            let settings = engine_environment(Path::new("home"), fetch);
+            let value_of = |name: &str| {
+                settings
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| value.to_string_lossy().into_owned())
+            };
 
-        // No model list fetched and no new version fetched, unless the user
-        // chooses otherwise in a later stage.
-        assert_eq!(
-            value_of("OPENCODE_DISABLE_MODELS_FETCH").as_deref(),
-            Some("1")
-        );
-        assert_eq!(
-            value_of("OPENCODE_DISABLE_AUTOUPDATE").as_deref(),
-            Some("1")
-        );
-        // No models that send prompts to the engine's makers, and none of
-        // the user's own Claude Code files sent to a model.
-        for name in [
-            "OPENCODE_DISABLE_FREE_MODELS",
-            "OPENCODE_DISABLE_CLAUDE_CODE_PROMPT",
-            "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS",
-        ] {
-            assert_eq!(value_of(name).as_deref(), Some("1"), "{name}");
+            // The public list of models is fetched only when the settings
+            // say so (decision D64), and only from where the engine itself
+            // fetches it: the app names no other address or file for it.
+            assert_eq!(
+                value_of("OPENCODE_DISABLE_MODELS_FETCH").as_deref(),
+                if fetch { None } else { Some("1") }
+            );
+            assert_eq!(value_of("OPENCODE_MODELS_URL"), None);
+            assert_eq!(value_of("OPENCODE_MODELS_PATH"), None);
+            // No new version fetched, whatever the settings say.
+            assert_eq!(
+                value_of("OPENCODE_DISABLE_AUTOUPDATE").as_deref(),
+                Some("1")
+            );
+            // No models that send prompts to the engine's makers, and none of
+            // the user's own Claude Code files sent to a model.
+            for name in [
+                "OPENCODE_DISABLE_FREE_MODELS",
+                "OPENCODE_DISABLE_CLAUDE_CODE_PROMPT",
+                "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS",
+            ] {
+                assert_eq!(value_of(name).as_deref(), Some("1"), "{name}");
+            }
+            for (name, _) in engine_folders(Path::new("home")) {
+                assert!(value_of(name).is_some(), "{name}");
+            }
         }
-        for (name, _) in engine_folders(Path::new("home")) {
-            assert!(value_of(name).is_some(), "{name}");
+    }
+
+    #[test]
+    fn the_app_fetches_the_list_of_models_and_a_test_of_the_app_does_not() {
+        let settings = EngineSettings::beside_the_app(PathBuf::from("home")).expect("settings");
+        assert!(settings.fetch_catalogue);
+
+        let text = r#"{"provider":{"p":{}},"models":["p/one","p/two"]}"#;
+        let tested = with_test_models(settings, text).expect("accepted");
+        assert!(!tested.fetch_catalogue);
+    }
+
+    #[test]
+    fn the_supervisor_is_told_about_the_list_in_one_of_two_words() {
+        for fetch in [true, false] {
+            let word = OsString::from(catalogue_word(fetch));
+            assert_eq!(catalogue_from(&word), Some(fetch));
+        }
+        for other in ["", "1", "true", "fetch", "FETCH-THE-MODEL-LIST"] {
+            assert_eq!(catalogue_from(&OsString::from(other)), None, "{other}");
         }
     }
 
@@ -1163,8 +1323,10 @@ mod tests {
     fn no_password_is_ever_put_in_the_engines_environment() {
         // The engine makes its own. One handed over in the environment could
         // be read by other programs, and by every command the engine runs.
-        for (name, _) in engine_environment(Path::new("home")) {
-            assert!(!name.contains("PASSWORD"), "{name}");
+        for fetch in [true, false] {
+            for (name, _) in engine_environment(Path::new("home"), fetch) {
+                assert!(!name.contains("PASSWORD"), "{name}");
+            }
         }
         // One the user happens to have set is taken away, not passed on.
         assert_eq!(
@@ -1328,6 +1490,8 @@ mod tests {
             pretend_user_home: None,
             agents: app_agents(),
             test_provider: None,
+            local_providers: Vec::new(),
+            fetch_catalogue: false,
         };
         let text = r#"{"provider":{"p":{}},"models":["p/one","p/two"],"permissions":[{"action":"*","resource":"*","effect":"allow"}]}"#;
         let changed = with_test_models(settings.clone(), text).expect("accepted");

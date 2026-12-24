@@ -25,8 +25,17 @@ export type StandInServer = {
   stop(): Promise<void>;
 };
 
+/** Where each program lists its models. */
+export const LIST_PATHS = {
+  ollama: "/api/tags",
+  lmstudio: "/v1/models",
+} as const;
+
 /** The list of models, written the way each program writes it. */
-function listOf(kind: StandInServerKind, models: readonly string[]): object {
+export function listOf(
+  kind: StandInServerKind,
+  models: readonly string[],
+): object {
   return kind === "ollama"
     ? {
         models: models.map((name) => ({
@@ -56,7 +65,7 @@ export function startStandInServer(
   port = 0,
 ): Promise<StandInServer> {
   const asked: string[] = [];
-  const path = kind === "ollama" ? "/api/tags" : "/v1/models";
+  const path = LIST_PATHS[kind];
 
   const server = createServer((request, response) => {
     asked.push(`${request.method} ${request.url}`);

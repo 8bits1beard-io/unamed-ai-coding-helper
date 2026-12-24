@@ -697,3 +697,59 @@ Made by the agent under Joshua's standing rules and listed for his review.
 - **The "how to get it" step** is Anthropic's own installer command for the system the app runs on, copied from `code.claude.com/docs/en/setup` on 2026-12-24, with that page named beside it. The app shows it as text and runs nothing.
 - **The interface is told whether, not where.** The command returns two things: installed or not, and the system.
 - **Tests.** Backend: a pretend home folder and search path, with the program present in each place, absent, a folder of the same name, a longer name. Screen: both cases, and that nothing on it could take a login. The real app in the GitHub runs: no field or button in the section; and, where the runner has no Claude Code, the spec's test as written. Whether GitHub's runners have Claude Code was not known when this was written, so that test reads which case it is in and says so.
+
+## D63. The live model list, begun with local models (2026-12-24, task T0.4-04)
+
+Made by the agent under Joshua's standing rules and listed for his review. The task is not finished; this entry grows with it.
+
+- **Found with the real engine** (`scripts/engine-tests/local-models.test.ts`): the engine uses a model of a local server when its settings name a provider at the server's OpenAI-compatible address (`<server>/v1`, which Ollama and LM Studio both serve) and name the model, with nothing else said about it: no price, no limits. The model's own name goes through unchanged, with a tag (`name:latest`), a maker (`maker/name`) or an `@`. So the app can write a model into the settings knowing only the name the server listed.
+- **The plan for the local half.** A model is chosen for each of the two agents from the lists the servers gave (D61). The choice is kept in the database. The engine's settings are written from it before each start, and the engine is started again when it changes; a project's session survives that (D56). Until a choice is made, an agent keeps the model it has today. The two fixed model names leave the code when OpenAI's models can be listed after a sign-in (T0.4-06), which is when the spec's test "no model name in the code" can hold.
+- **The half that needs a key** waits with T0.4-02 (D60).
+- **The backend of the local half** (the screen follows). A choice is an agent, a server and a model's name, kept in the database's `remembered` table. Nothing the interface says about a choice is taken on trust: the agent must be one of the app's, the server must be a usual address on this machine or one the user added, and the server is asked again and must list the model at that moment. The kind of server is the one the app knows, not one the interface names. A kept choice that no longer reads as one counts as none.
+- **A model's name** may hold letters, digits and `-`, `_`, `.`, `/`, `:`, `@`, which covers how Ollama and LM Studio name models. A model with any other character is listed but cannot be chosen, and the app says so. The rule for agents' models in the engine's settings was widened by `:` and `@` in the model part only; the test of what is refused there is unchanged and still passes.
+- **In the engine's settings** each server in use is one provider named after its kind and address, with the models that are in use and nothing about them but the name. No rule is touched: every agent still asks about everything.
+- **A changed choice starts the engine again.** Open replies are closed, the old engine is stopped and a new one started with the new settings. It is refused while the engine is still starting, so two starts never run side by side. A reply that is arriving when the user changes a model is cut short and its turn says so; the screen will not offer the change while a reply is arriving.
+- **The screen of the local half.** Beside each listed model is one button for each agent, "Use for first" and "Use for second". Under the lists a line says which agent uses which chosen model, with a button to give the agent its own model back. A model is not changed while a reply is arriving anywhere in the window: the screen says so and does not ask the backend. After a change the page watches the engine start again, and the conversation comes back when it runs.
+- **Tests of the local half.** The screen with a pretend backend, seen to fail first. The backend with servers inside the tests. The real engine using a local server's model names. And in the GitHub runs, the real app: the stand-in at Ollama's port now also answers as the models it lists, the second agent is given one of them, its next message is answered by that model, and the agent is put back on its own model, which answers the message after that.
+- **What is left of T0.4-04:** the same for providers with a key (waits on D60) and for OpenAI after a sign-in (T0.4-06), and with them the end of the two fixed model names in the code.
+
+## D64. ChatGPT sign-in: what the engine offers as the app runs it today (2026-12-24, task T0.4-06)
+
+Found by the agent before writing any code for the task, and put to Joshua.
+
+- **Asked of the real engine, started the way the app starts it** (catalogue fetch off, D40, and Joshua's word of 2026-12-23 to keep it off and look again in stage 0.4): its list of sign-in integrations is empty, and it knows no integration called `openai` ("Integration not found"). Its lists of providers and of models are empty too, and it does not know the stand-in provider by name there, although that provider answers prompts. So the two things T0.4-06 and the rest of T0.4-04 need from the engine's own interface, starting the OpenAI sign-in and listing a provider's models, are not there in this state.
+- **The likeliest reason** is that those lists are built from the catalogue the engine fetches from its makers at `models.opencode.ai`, which the app has switched off. That is a guess: finding out means letting one trial engine fetch it, which is a new network address and a decision Joshua kept for himself.
+- **So T0.4-06 waits on Joshua**, with the keyed half of T0.4-04. The question is under "Waiting on Joshua". No code was written for the task.
+- Joshua's own sign-in of stage 0.2, made with the engine's command in a terminal, is not touched by any of this and goes on working (D38).
+
+### D64, continued: the trial, and a correction (2026-12-24)
+
+Joshua allowed the trial and added `models.opencode.ai` to his network list.
+
+- **What the engine sends.** A trial engine was pointed, by the engine's own setting for the list's address, at a recorder on this machine, so that every byte it sent could be read. With the fetch on it sent one request when its first session began: `GET /experimental/v2.0/api.json?type=chat,decision,image,video,realtime,embedding,transcription,speech&include=openai-codex,openai-chatgpt`. No body. Its headers: `user-agent: opencode/latest/2.6.6/cli`, `accept`, `accept-encoding`, `connection`, `host`, and two tracing headers (`b3`, `traceparent`) holding random numbers made new each time the engine starts. Nothing about the user, the projects, the folders or any key. When that address answered "not found" it asked once more for `/api.json`, the same way. As with any request, the server also sees the network address it comes from.
+- **What it gets.** The agent fetched both files itself: public JSON, about 14 MB and 7 MB, a list of providers and their models (names, limits, prices, the name of each provider's key variable). No sign-in is needed to read them.
+- **Correction to the first part of D64.** The empty lists had another cause. The engine fills its lists for a folder when the first session starts there, and the first look asked before any session. Asked afterwards, **the engine offers the same 342 sign-in integrations with the fetch off as with it on**, from a list built into it, and among them OpenAI with "Sign in with ChatGPT". So the sign-in never needed the fetch. The guess recorded above was wrong.
+- **The fetch is on in the app all the same**, on Joshua's word: his condition (a public list down, nothing about him up) holds. What it brings is a list of models newer than the one built into engine 2.6.6. The correction is on the review list so that he can turn it off again knowing that.
+- **How.** The app's engine settings carry `fetch_catalogue`. The app sets it; the supervisor is told in a word and leaves the engine's own switch unset. The app names no address or file for the list, so the engine fetches only from where it does by itself; a test holds that. Every engine a test starts, and the app when the UI tests run it, keeps the switch set: no test reaches the network.
+- **Found on the way, for the tasks that follow.** The engine's interface can start a sign-in (`connect/oauth`: it returns an address to open and is then asked for the outcome). It lists the providers and models of what is connected, and nothing else. It can also list stored credentials **with their values**: the app must never ask for that list (D38: the app does not read the sign-in). And it can be handed a key to keep (`connect/key`), which Joshua's choice in D60 rules out.
+
+## D65. The macOS jobs run on macos-15 (2026-12-24)
+
+Joshua asked for the most reliably available Apple Silicon runner label in both workflows, with the job names kept.
+
+- GitHub's own list of hosted images (read on 2026-12-24) has two free Apple Silicon labels: `macos-26`, which `macos-latest` also means, and `macos-15`. The larger machines (`-xlarge`) cost money.
+- Jobs on `macos-26` were cancelled for lack of a machine on the tags `v0.2.0` and on pull request 35, four times each. So both workflows move to `macos-15`.
+- **Not known:** whether `macos-15` is short of machines less often. Nothing GitHub publishes says. The log in `docs/PROGRESS.md` will show, and the label is one line in each workflow.
+- The job names are unchanged, so branch protection is untouched. The app is now built and tested on macOS 15, not 26; D21's rule of naming an exact image stands.
+- The change went in as a workflow-only commit on pull request 36, and this record on a later branch, because every branch of the stack adds to the end of the same tracking files.
+
+## D66. The engine is offered up to three ports (2026-12-24)
+
+Decided by the agent under the standing rules. A fault found in the app, not a new feature.
+
+- **What was seen.** Twice, in the full checks, the engine test about the sign-in file failed with "the engine did not start, or did not protect itself with a password". It passed every other time: 17 runs of the engine tests alone, in every order tried.
+- **The cause that fits.** The app asks the system for a free port, lets go of it, and gives the number to the engine. Until the engine takes it, any program can. The tests start some twenty engines side by side, which makes that likely enough to see. A new test holds a port taken and gives it to the engine: the engine ends at once with exactly that message. That the two failures were this is likely, not proven.
+- **The same can happen to a user**, rarely: the app would say the engine did not start.
+- **The fix.** The app offers the engine up to three ports. It goes on to the next only when the engine ended at once with that message. A wrong version, an engine that does not answer, or anything slow is reported the first time, as before.
+- **No test was changed.** One was added.
+

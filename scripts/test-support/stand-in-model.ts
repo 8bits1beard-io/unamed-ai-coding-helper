@@ -13,6 +13,11 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import {
+  LIST_PATHS,
+  listOf,
+  type StandInServerKind,
+} from "./stand-in-servers.ts";
 
 /** Found in this file only. A test fails if it turns up in what ships. */
 export const STAND_IN_MARKER = "stand-in-model-for-tests-only";
@@ -47,7 +52,7 @@ export type StandIn = {
   /** The address to give the engine as the provider's base address. */
   url: string;
   /** Every chat request received so far, in order. */
-  requests: { model: string; body: string }[];
+  requests: { model: string; body: string; asked?: string }[];
   /** How many requests were refused for not carrying the key. */
   refused: number;
   /** Stops it and frees its port. */
@@ -78,6 +83,18 @@ export type StandInOptions = {
    * not carry it is refused. Left out, no key is asked for.
    */
   key?: string;
+  /**
+   * Other names the two models answer to, as a local server's models
+   * have names of their own: each name is answered as "alpha" or "beta"
+   * would be.
+   */
+  aliases?: Record<string, StandInModel>;
+  /**
+   * Also list those other names the way Ollama or LM Studio lists its
+   * models, so that the stand-in is a whole local server: one that says
+   * which models it holds and answers as them.
+   */
+  listAs?: StandInServerKind;
 };
 
 /**
@@ -119,8 +136,27 @@ export function startStandIn(options: StandInOptions = {}): Promise<StandIn> {
         model = undefined;
       }
 
+      if (
+        options.listAs !== undefined &&
+        request.method === "GET" &&
+        // The stand-in's address ends in /v1; the lists are beside it.
+        request.url === LIST_PATHS[options.listAs]
+      ) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify(
+            listOf(options.listAs, Object.keys(options.aliases ?? {})),
+          ),
+        );
+        return;
+      }
+
       const isChat =
         request.method === "POST" && request.url === "/v1/chat/completions";
+      const asked = model;
+      if (typeof model === "string" && options.aliases?.[model] !== undefined) {
+        model = options.aliases[model];
+      }
       if (!isChat || !isModel(model)) {
         response.writeHead(404, { "content-type": "application/json" });
         response.end(
@@ -145,7 +181,7 @@ export function startStandIn(options: StandInOptions = {}): Promise<StandIn> {
         );
         return;
       }
-      requests.push({ model, body });
+      requests.push({ model, body, asked: String(asked) });
 
       const { pieces, tokens } = STAND_IN_MODELS[model];
       const base = {
@@ -348,8 +384,10 @@ export function engineSettingsFor(
 }
 
 /**
- * The switches the app sets on the engine, each to "1". A test holds this
- * list equal to the one in src-tauri/src/engine.rs.
+ * The switches the app can set on the engine, each to "1". A test holds
+ * this list equal to the one in src-tauri/src/engine.rs. The app itself
+ * leaves OPENCODE_DISABLE_MODELS_FETCH unset (decision D64); an engine
+ * that a test starts has it set, so that no test reaches the network.
  */
 export const ENGINE_SWITCHES = [
   "OPENCODE_DISABLE_AUTOUPDATE",

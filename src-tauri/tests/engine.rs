@@ -61,6 +61,8 @@ fn settings(folder: &Path) -> EngineSettings {
         pretend_user_home: Some(folder.join("user")),
         agents: Vec::new(),
         test_provider: None,
+        local_providers: Vec::new(),
+        fetch_catalogue: false,
     }
 }
 
@@ -722,5 +724,30 @@ fn the_app_does_not_read_copy_or_hand_out_the_engines_sign_in() {
         let now = fs::read_to_string(data.join(name)).unwrap_or_default();
         assert!(now.is_empty() || now == kept, "{name} was changed");
     }
+    fs::remove_dir_all(&folder).ok();
+}
+
+#[test]
+fn when_the_port_it_was_given_is_taken_the_engine_starts_on_another() {
+    // The app finds a free port and then gives it to the engine. In between,
+    // another program can take it. Here one has.
+    let folder = scratch_folder("port-taken");
+    let holder = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a port to hold");
+    let taken = holder.local_addr().expect("its address").port();
+
+    // On that port alone the engine cannot start, and says so.
+    let problem =
+        Engine::start_on_first_of(&settings(&folder), [Ok(taken)]).expect_err("the port is taken");
+    assert!(problem.contains("did not start"), "{problem}");
+
+    // Offered another after it, the engine starts there.
+    let free = free_port().expect("a free port");
+    let mut engine = Engine::start_on_first_of(&settings(&folder), [Ok(taken), Ok(free)])
+        .expect("the engine starts on the second port");
+    assert_eq!(engine.port(), free);
+    assert_eq!(engine.version(), ENGINE_VERSION);
+
+    engine.stop();
+    drop(holder);
     fs::remove_dir_all(&folder).ok();
 }

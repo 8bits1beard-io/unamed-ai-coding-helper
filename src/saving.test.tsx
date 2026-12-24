@@ -799,3 +799,18 @@ test("when the notes cannot be given, the message is not asked, and the next one
   ]);
   expect(log.filter((line) => line === "engine: start first")).toHaveLength(1);
 });
+
+test("the window knows whether any reply at all is arriving", () => {
+  const flights = inFlight();
+  expect(flights.any()).toBe(false);
+
+  const one = flights.mark(1);
+  const two = flights.mark(2);
+  one(true);
+  two(true);
+  expect(flights.any()).toBe(true);
+  one(false);
+  expect(flights.any()).toBe(true);
+  two(false);
+  expect(flights.any()).toBe(false);
+});

@@ -246,6 +246,49 @@ test("the stand-in can ask for a key, and refuses a request without it", async (
   expect(started.refused).toBe(3);
 });
 
+test("the stand-in can answer to other names, as a local server's models have their own", async () => {
+  const started = await startStandIn({
+    aliases: { "stand-in-llama:latest": "beta" },
+  });
+  standIns.push(started);
+
+  const response = await ask(started.url, "stand-in-llama:latest");
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain(STAND_IN_MODELS.beta.pieces[0]);
+  expect(started.requests[0]).toMatchObject({
+    model: "beta",
+    asked: "stand-in-llama:latest",
+  });
+  // A name it was not given is still refused.
+  expect((await ask(started.url, "another:latest")).status).toBe(404);
+});
+
+test("the stand-in can be a whole local server: it lists its other names and answers as them", async () => {
+  const started = await startStandIn({
+    aliases: { "one:latest": "alpha", "two:7b": "beta" },
+    listAs: "ollama",
+  });
+  standIns.push(started);
+  const root = started.url.replace(/\/v1$/, "");
+
+  const list = (await (await fetch(`${root}/api/tags`)).json()) as {
+    models: { name: string }[];
+  };
+  expect(list.models.map((model) => model.name)).toEqual([
+    "one:latest",
+    "two:7b",
+  ]);
+  expect((await ask(started.url, "two:7b")).status).toBe(200);
+  // Asking for the list is not a chat request and is not counted as one.
+  expect(started.requests).toHaveLength(1);
+
+  // Without being told to, it lists nothing.
+  const plain = await standIn();
+  expect(
+    (await fetch(`${plain.url.replace(/\/v1$/, "")}/api/tags`)).status,
+  ).toBe(404);
+});
+
 test("the stand-in asks for no key unless it is told to", async () => {
   const started = await standIn();
 

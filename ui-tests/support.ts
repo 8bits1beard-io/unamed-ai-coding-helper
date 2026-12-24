@@ -258,10 +258,13 @@ export async function notesSettled(): Promise<void> {
 }
 
 /** What the stand-in for Ollama on this machine holds (see wdio.conf.ts). */
-export const MODELS_ON_THIS_MACHINE = [
-  "stand-in-llama:latest",
-  "stand-in-coder:7b",
-];
+export const MODELS_ON_THIS_MACHINE = {
+  "stand-in-llama:latest": "beta",
+  // Answers as the stand-in's first model does. The app's second agent
+  // normally gets the second model's reply, so a reply from this one
+  // shows that the agent's model was changed.
+  "stand-in-coder:7b": "alpha",
+} as const;
 
 /** The stand-in that plays a server on the user's network, and its models. */
 export const SERVER_ON_THE_NETWORK_PORT = 47632;
@@ -283,6 +286,11 @@ export function readLocalModels(): Promise<{
   servers: ShownServer[];
   alerts: string[];
   typed: string;
+  /** The sentences that say which agent uses which chosen model. */
+  choices: string[];
+  /** How many "use this model" buttons there are. */
+  offers: number;
+  choosing: boolean;
 }> {
   return browser.execute(() => {
     const section = document.querySelector(
@@ -296,10 +304,16 @@ export function readLocalModels(): Promise<{
           kind: item.getAttribute("data-kind") ?? "",
           address: item.getAttribute("data-address") ?? "",
           running: item.getAttribute("data-running") === "true",
-          removable: item.querySelector("button") !== null,
-          models: [...item.querySelectorAll('ul[data-part="models"] > li')].map(
-            (model) => model.textContent ?? "",
-          ),
+          // The Remove button itself: a row also holds the buttons that
+          // choose a model, which every server has.
+          removable:
+            item.querySelector('button[data-action="remove-server"]') !== null,
+          // The name alone: beside it are the buttons that choose it.
+          models: [
+            ...item.querySelectorAll(
+              'ul[data-part="models"] > li > [data-part="model-name"]',
+            ),
+          ].map((model) => model.textContent ?? ""),
           state:
             item.querySelector('[data-part="server-state"]')?.textContent ?? "",
         }),
@@ -307,6 +321,13 @@ export function readLocalModels(): Promise<{
       alerts: [...(section?.querySelectorAll('[role="alert"]') ?? [])].map(
         (alert) => alert.textContent ?? "",
       ),
+      choices: [
+        ...(section?.querySelectorAll('ul[data-part="choices"] > li') ?? []),
+      ].map((choice) => choice.firstChild?.textContent?.trim() ?? ""),
+      offers:
+        section?.querySelectorAll('button[data-action="use-model"]').length ??
+        0,
+      choosing: section?.querySelector('[data-part="choosing"]') != null,
       typed:
         section?.querySelector<HTMLInputElement>('[data-part="server-address"]')
           ?.value ?? "",

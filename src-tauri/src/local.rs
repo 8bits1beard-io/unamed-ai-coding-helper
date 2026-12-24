@@ -13,7 +13,7 @@
 //! The servers speak plain HTTP and need no key.
 
 use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
 use crate::engine::read_reply;
@@ -173,17 +173,27 @@ pub fn models_in(kind: Kind, body: &str) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+/// The most places one name is tried at. A name can stand for several:
+/// `localhost` is often `::1` first and `127.0.0.1` second, and a server
+/// may listen at only one of them.
+const MOST_PLACES: usize = 4;
+
+/// Connects to the first of the places that takes the connection.
+fn first_that_answers(places: &[SocketAddr], limit: Duration) -> Option<TcpStream> {
+    places
+        .iter()
+        .take(MOST_PLACES)
+        .find_map(|place| TcpStream::connect_timeout(place, limit).ok())
+}
+
 /// Asks the server at an address for its list of models, waiting no
 /// longer than `limit` for each step.
 pub fn look(kind: Kind, address: &Address, limit: Duration) -> Found {
-    let Some(place) = (address.host.as_str(), address.port)
+    let places = (address.host.as_str(), address.port)
         .to_socket_addrs()
-        .ok()
-        .and_then(|mut found| found.next())
-    else {
-        return Found::NotRunning;
-    };
-    let Ok(mut stream) = TcpStream::connect_timeout(&place, limit) else {
+        .map(Iterator::collect::<Vec<_>>)
+        .unwrap_or_default();
+    let Some(mut stream) = first_that_answers(&places, limit) else {
         return Found::NotRunning;
     };
     let silent = || Found::Problem(format!("{} did not answer in time.", address.text()));
@@ -544,6 +554,25 @@ mod tests {
     fn a_program_that_is_not_running_is_not_running_and_that_is_not_a_problem() {
         assert_eq!(look(Kind::Ollama, &nowhere(), LIMIT), Found::NotRunning);
         assert_eq!(look(Kind::LmStudio, &nowhere(), LIMIT), Found::NotRunning);
+    }
+
+    #[test]
+    fn a_name_that_stands_for_several_places_is_tried_at_each_until_one_answers() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let open = listener.local_addr().unwrap();
+        // A place where nothing listens: a port that was just given back.
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+
+        let stream = first_that_answers(&[closed, open], LIMIT).expect("the second answers");
+        assert_eq!(stream.peer_addr().unwrap(), open);
+        assert!(first_that_answers(&[closed], LIMIT).is_none());
+        assert!(first_that_answers(&[], LIMIT).is_none());
+        // Not without end: a name with very many places is given up on.
+        let many = [closed, closed, closed, closed, open];
+        assert!(first_that_answers(&many, LIMIT).is_none());
     }
 
     #[test]
