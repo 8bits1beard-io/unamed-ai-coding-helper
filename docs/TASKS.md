@@ -47,7 +47,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - Two projects cannot share a folder, and a project needs a name and a folder that exists.
   - The open project is remembered across a restart.
 - Checks: the tests pass on both systems.
-- Status: done in its pull request (D53). The folder window itself cannot be worked by a test; Joshua sees it when he tries the sidebar of T0.3-03.
+- Status: done, pull request 30 (D53). Codex reviewed with no findings. The folder window itself cannot be worked by a test; Joshua sees it when he tries the sidebar of T0.3-03.
 
 ### T0.3-03 The project sidebar
 
@@ -58,7 +58,7 @@ Working choices for this stage, each to be confirmed by its task and recorded in
   - With the real engine and the stand-in: a session opened for a project runs in that project's folder.
   - UI test, in the GitHub runs: add two projects, see both in the sidebar, open each.
 - Checks: the tests pass on both systems.
-- Status: open
+- Status: done in its pull request (D54)
 
 ### T0.3-04 Saving as you go, and projects that share nothing
 

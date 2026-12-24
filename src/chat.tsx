@@ -74,6 +74,8 @@ export function createChat(
   conversations: Conversations,
   agents: readonly ChatAgent[],
   show: (turns: Turn[]) => void,
+  /** The project's folder, where the conversation's session runs. */
+  folder?: string,
 ): { send(text: string, agentName: string): Promise<void> } {
   const turns: Turn[] = [];
   let session: { id: string; agent: string } | null = null;
@@ -123,7 +125,7 @@ export function createChat(
     try {
       if (session === null) {
         session = {
-          id: await conversations.startAgentSession(agent.name),
+          id: await conversations.startAgentSession(agent.name, folder),
           agent: agent.name,
         };
       } else if (session.agent !== agent.name) {
@@ -194,17 +196,20 @@ export function Turns({ turns }: { turns: readonly Turn[] }) {
 export function ChatScreen({
   conversations,
   agents,
+  folder,
 }: {
   conversations: Conversations;
   agents: readonly ChatAgent[];
+  /** The project's folder, where the conversation's session runs. */
+  folder?: string;
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [chosen, setChosen] = useState(agents[0]?.name ?? "");
   const [busy, setBusy] = useState(false);
   const chat = useMemo(
-    () => createChat(conversations, agents, setTurns),
-    [conversations, agents],
+    () => createChat(conversations, agents, setTurns, folder),
+    [conversations, agents, folder],
   );
 
   const send = () => {

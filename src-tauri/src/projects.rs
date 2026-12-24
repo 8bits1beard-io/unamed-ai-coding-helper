@@ -246,8 +246,34 @@ pub fn add_chosen(
     Ok(project)
 }
 
+/// Why a request to open a session is not passed on to the engine, if it
+/// is not. The engine opens a session in whatever folder it is given. The
+/// only folders the user has chosen are the projects' folders, so a
+/// session that names any other folder, or none, is refused (spec rule
+/// "Safe by default").
+pub fn session_problem(store: &Store, body: Option<&str>) -> Option<String> {
+    let refusal =
+        || Some("A session can be opened only in the folder of one of your projects.".to_owned());
+    let Some(Ok(request)) = body.map(serde_json::from_str::<serde_json::Value>) else {
+        return refusal();
+    };
+    let Some(folder) = request
+        .get("location")
+        .and_then(|location| location.get("directory"))
+        .and_then(serde_json::Value::as_str)
+    else {
+        return refusal();
+    };
+    match store.projects() {
+        Ok(projects) if projects.iter().any(|project| project.folder == folder) => None,
+        Ok(_) => refusal(),
+        Err(problem) => Some(problem),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::session_problem;
     use super::Project;
     use super::{add_chosen, list, ChosenFolder, ProjectList};
     use crate::store::Store;
@@ -507,5 +533,39 @@ mod tests {
                 "open": null,
             })
         );
+    }
+
+    #[test]
+    fn a_session_can_be_opened_only_in_a_projects_folder() {
+        let place = Place::new("session");
+        let store = place.store();
+        let project = place.add(&store, "One", &place.folder("one")).expect("one");
+        let other = place.folder("two");
+        let body = |folder: &str| {
+            serde_json::json!({ "agent": "first", "location": { "directory": folder } }).to_string()
+        };
+
+        assert_eq!(session_problem(&store, Some(&body(&project.folder))), None);
+
+        let inside = Path::new(&project.folder).join("deeper");
+        for refused in [
+            None,
+            Some("not JSON".to_owned()),
+            Some(r#"{"agent":"first"}"#.to_owned()),
+            Some(r#"{"agent":"first","location":null}"#.to_owned()),
+            Some(r#"{"agent":"first","location":{"directory":7}}"#.to_owned()),
+            Some(body(other.to_str().expect("text"))),
+            Some(body(inside.to_str().expect("text"))),
+            Some(body(place.app().to_str().expect("text"))),
+            Some(body("")),
+        ] {
+            let problem = session_problem(&store, refused.as_deref());
+            assert!(
+                problem
+                    .as_deref()
+                    .is_some_and(|text| text.contains("one of your projects")),
+                "{refused:?} gave {problem:?}"
+            );
+        }
     }
 }

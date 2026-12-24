@@ -1,0 +1,133 @@
+// Copyright (C) 2026 Joshua Walderbach
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL version 3 section 7(b) apply. See NOTICE.
+
+// Steps that more than one UI test takes in the real app.
+//
+// The app keeps its projects from one test file to the next, because each
+// file starts the app again on the same data folder. So these steps look
+// at what is there before they add to it.
+//
+// The page is read and clicked with browser.execute, for the reason given
+// in window.spec.ts.
+
+/** What the sidebar shows now. */
+export type SidebarState = {
+  /** Whether the list has been read from the backend. */
+  loaded: boolean;
+  projects: { id: string; name: string; open: boolean }[];
+  chosenFolder: string;
+  alerts: string[];
+};
+
+export function readSidebar(): Promise<SidebarState> {
+  return browser.execute(() => {
+    const nav = document.querySelector('nav[aria-label="Projects"]');
+    const buttons = [...(nav?.querySelectorAll("button[data-project]") ?? [])];
+    return {
+      loaded:
+        buttons.length > 0 ||
+        (nav?.textContent ?? "").includes("No projects yet"),
+      projects: buttons.map((button) => ({
+        id: button.getAttribute("data-project") ?? "",
+        name: button.textContent ?? "",
+        open: button.getAttribute("aria-current") === "true",
+      })),
+      chosenFolder:
+        nav?.querySelector('[data-part="chosen-folder"]')?.textContent ?? "",
+      alerts: [...(nav?.querySelectorAll('[role="alert"]') ?? [])].map(
+        (alert) => alert.textContent ?? "",
+      ),
+    };
+  });
+}
+
+/** Waits until the sidebar has its list, and returns what it shows. */
+export async function sidebarReady(): Promise<SidebarState> {
+  await browser.waitUntil(async () => (await readSidebar()).loaded, {
+    timeout: 60_000,
+    timeoutMsg: "the sidebar never showed its list",
+  });
+  return readSidebar();
+}
+
+function click(selector: string): Promise<boolean> {
+  return browser.execute((query) => {
+    const target = document.querySelector<HTMLElement>(query);
+    target?.click();
+    return target !== null;
+  }, selector);
+}
+
+/** Opens the project with this id by clicking it in the sidebar. */
+export async function openProject(id: string): Promise<void> {
+  expect(await click(`button[data-project="${id}"]`)).toBe(true);
+  await browser.waitUntil(
+    async () =>
+      (await readSidebar()).projects.some(
+        (project) => project.id === id && project.open,
+      ),
+    { timeout: 10_000, timeoutMsg: `project ${id} never became the open one` },
+  );
+}
+
+/**
+ * Adds a project the way a user does: choose a folder, type a name, press
+ * the button. The build for the UI tests is given folders in turn where
+ * the system's folder window would open (see wdio.conf.ts). A folder that
+ * an earlier test file already made a project of is refused, as it should
+ * be, and the next one is chosen. Returns the new project's id.
+ */
+export async function addProject(name: string): Promise<string> {
+  const before = await sidebarReady();
+  const known = new Set(before.projects.map((project) => project.id));
+
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const folderBefore = (await readSidebar()).chosenFolder;
+    expect(await click('[data-action="choose-folder"]')).toBe(true);
+    await browser.waitUntil(
+      async () => {
+        const now = (await readSidebar()).chosenFolder;
+        return now !== folderBefore && !now.includes("No folder chosen");
+      },
+      { timeout: 10_000, timeoutMsg: "no folder was chosen" },
+    );
+
+    await $('[data-part="project-name"]').setValue(name);
+    expect(await click('[data-action="add-project"]')).toBe(true);
+
+    let added: string | undefined;
+    let refused = false;
+    await browser.waitUntil(
+      async () => {
+        const now = await readSidebar();
+        added = now.projects.find((project) => !known.has(project.id))?.id;
+        refused = now.alerts.some((alert) => alert.includes("already belongs"));
+        return added !== undefined || refused;
+      },
+      {
+        timeout: 10_000,
+        timeoutMsg: "the project was neither added nor refused",
+      },
+    );
+    if (added !== undefined) {
+      return added;
+    }
+  }
+  throw new Error("every folder given to the UI tests was already a project");
+}
+
+/** Makes sure a project is open, adding the first one if there is none. */
+export async function withAnOpenProject(): Promise<string> {
+  const sidebar = await sidebarReady();
+  const open = sidebar.projects.find((project) => project.open);
+  if (open !== undefined) {
+    return open.id;
+  }
+  const first = sidebar.projects[0];
+  if (first !== undefined) {
+    await openProject(first.id);
+    return first.id;
+  }
+  return addProject("UI test project");
+}

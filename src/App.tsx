@@ -11,10 +11,19 @@ import {
   ENGINE_THROUGH_BACKEND,
   fetchThroughBackend,
 } from "./engine-fetch";
+import {
+  createProjects,
+  type Project,
+  type ProjectsView,
+  Sidebar,
+} from "./projects";
 import { readStorage, type Storage, StorageNotice } from "./storage";
 
-/** The chat screen, once the engine runs and its agents are known. */
-function Chat() {
+/**
+ * The chat screen of one project, once the engine runs and its agents are
+ * known. Its session runs in the project's folder.
+ */
+function Chat({ project }: { project: Project }) {
   const call = useMemo(() => backendCall(), []);
   const [agents, setAgents] = useState<ChatAgent[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -60,7 +69,65 @@ function Chat() {
   if (agents.length === 0) {
     return <p role="alert">The app has no agents to talk to.</p>;
   }
-  return <ChatScreen conversations={conversations} agents={agents} />;
+  return (
+    <ChatScreen
+      conversations={conversations}
+      agents={agents}
+      folder={project.folder}
+    />
+  );
+}
+
+const NO_PROJECTS: ProjectsView = {
+  projects: [],
+  open: null,
+  chosenFolder: null,
+  problem: null,
+  loaded: false,
+};
+
+/**
+ * The projects beside the open project's chat. The projects need the
+ * database and the chat needs the engine, so each appears when its own
+ * part of the app is ready.
+ */
+function Workspace({ engineRuns }: { engineRuns: boolean }) {
+  const call = useMemo(() => backendCall(), []);
+  const [view, setView] = useState<ProjectsView>(NO_PROJECTS);
+  const projects = useMemo(
+    () => (call === null ? null : createProjects(call, setView)),
+    [call],
+  );
+
+  useEffect(() => {
+    void projects?.load();
+  }, [projects]);
+
+  if (projects === null) {
+    return null;
+  }
+  const open = view.projects.find((project) => project.id === view.open);
+  return (
+    <>
+      <Sidebar
+        view={view}
+        onChoose={() => void projects.chooseFolder()}
+        onAdd={(name) => projects.add(name)}
+        onOpen={(id) => void projects.open(id)}
+      />
+      {!view.loaded ? null : open === undefined ? (
+        <p data-part="no-project">
+          Add a project, or open one, to start a conversation.
+        </p>
+      ) : (
+        <section aria-label="Conversation" data-project={open.id}>
+          <h2>{open.name}</h2>
+          {/* A conversation belongs to its project and is not carried over. */}
+          {engineRuns ? <Chat key={open.id} project={open} /> : null}
+        </section>
+      )}
+    </>
+  );
 }
 
 export function App() {
@@ -93,7 +160,9 @@ export function App() {
       <StorageNotice storage={storage} />
       <EngineNotice status={engine} />
       {engine?.state === "starting" ? <p>The engine is starting.</p> : null}
-      {engine?.state === "running" ? <Chat /> : null}
+      {storage?.state === "ready" ? (
+        <Workspace engineRuns={engine?.state === "running"} />
+      ) : null}
     </main>
   );
 }
